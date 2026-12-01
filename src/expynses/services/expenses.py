@@ -25,3 +25,12 @@ def spending_by_type(from_date: date, to_date: date) -> Iterable[expense_contrac
         to_date=to_date)
     
     return db_expenses.total_expenses_by_type(filter=filter)
+
+
+def repeat_purchases(from_date: date, to_date: date, minimum: int = 3, take: int = 20
+) -> Iterable[expense_contracts.RepeatExpenseDto]:
+    filter = expense_contracts.ExpenseFilterDto(
+        from_date=from_date,
+        to_date=to_date)
+    
+    return db_expenses.get_repeating_expenses(filter=filter, minimum=minimum, take=take)

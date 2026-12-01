@@ -7,6 +7,8 @@ from collections.abc import Callable
 
 import flet as ft
 
+from expynses.contracts.expenses import RepeatExpenseDto
+from expynses.services.expenses import repeat_purchases
 from expynses.ui import theme
 from expynses.ui.charts import Bar, Group, Line, Segment, bar_chart, category_color, legend, line_chart, sparkline
 from expynses.ui.expense_type_icons import icon_for_type
@@ -14,12 +16,11 @@ from expynses.ui.report_widgets import empty_state, page_header, period_switcher
 from expynses.ui.reports_data import (
     ZERO,
     CategorySpending,
-    RepeatPurchase,
     add_months,
     all_category_names,
     category_spending,
+    month_end,
     months_ending,
-    repeat_purchases_in,
 )
 
 RANGES = {"3 months": 3, "6 months": 6, "12 months": 12}
@@ -295,7 +296,7 @@ def _heatmap(data: CategorySpending, names: list[str], this_month: datetime.date
 
 
 
-def _repeats_card(repeats: list[RepeatPurchase], period: str) -> ft.Control:
+def _repeats_card(repeats: list[RepeatExpenseDto], period: str) -> ft.Control:
     """The notes bought three or more times, biggest total first."""
     count_width, average_width, total_width, bar_width = 56, 96, 104, 120
 
@@ -334,7 +335,7 @@ def _repeats_card(repeats: list[RepeatPurchase], period: str) -> ft.Control:
                         ft.Text(item.note, size=13, color=theme.TEXT, expand=True, no_wrap=True,
                                 overflow=ft.TextOverflow.ELLIPSIS, tooltip=item.note),
                         cell(f"{item.count}×", count_width, theme.MUTED),
-                        cell(theme.money(item.average), average_width),
+                        cell(theme.money(item.total / item.count), average_width),
                         cell(theme.money(item.total), total_width, theme.TEXT, bold=True),
                         ft.Container(width=bar_width,
                                      content=theme.bar([(float(item.total / biggest), theme.ACCENT)], height=4)),
@@ -399,7 +400,7 @@ def categories_view(page: ft.Page) -> ft.Control:
             body.controls = [theme.card(empty_state(ft.Icons.PIE_CHART_OUTLINE, "No spending in these months"))]
             return
         draw_chart()
-        repeats = repeat_purchases_in(months)
+        repeats = list(repeat_purchases(first, month_end(last)))
         period = f"in the last {count} months" if first <= this_month <= last else "in these months"
         body.controls = [_stats(data), chart_box, _heatmap(data, all_category_names(), this_month),
                          _repeats_card(repeats, period), ft.Container(height=8)]

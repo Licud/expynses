@@ -39,3 +39,10 @@ class TypeMonthTotalDto:
     expense_type: ExpenseTypeDto
     month: date
     total: Decimal
+
+
+@dataclass(frozen=True, kw_only=True)
+class RepeatExpenseDto:
+    note: str
+    count: int
+    total: Decimal

@@ -4,11 +4,11 @@ from decimal import Decimal
 from datetime import date
 from collections.abc import Iterable
 
-from sqlalchemy import func, select, extract
+from sqlalchemy import func, select, extract, Select
 
 from expynses.contracts.expenses import TypeMonthTotalDto
 from expynses.contracts.expenses_types import ExpenseTypeDto
-from expynses.contracts.expenses import ExpenseDto, ExpenseFilterDto, NewExpenseDto
+from expynses.contracts.expenses import ExpenseDto, ExpenseFilterDto, NewExpenseDto, RepeatExpenseDto
 from expynses.db.expense_types import list_expense_types
 from expynses.contracts.totals import MonthTotalDto
 
@@ -41,14 +41,7 @@ def list_expenses(filter: ExpenseFilterDto) -> Iterable[ExpenseDto]:
     with get_session() as session:
         query = select(Expense)
         
-        if filter.id is not None:
-            query = query.where(Expense.id == filter.id)
-        if filter.from_date is not None:
-            query = query.where(Expense.date >= filter.from_date)
-        if filter.to_date is not None:
-            query = query.where(Expense.date <= filter.to_date)
-        if filter.is_credit is not None:
-            query = query.where(Expense.is_credit == filter.is_credit)
+        query = _apply_filter(query, filter)
 
         query = query.order_by(Expense.date.desc())
         expenses = session.scalars(query).all()
@@ -73,12 +66,7 @@ def total_expenses(filter: ExpenseFilterDto) -> Decimal:
     with get_session() as session:
         query = select(func.coalesce(func.sum(Expense.price_pence), 0))
 
-        if filter.from_date is not None:
-            query = query.where(Expense.date >= filter.from_date)
-        if filter.to_date is not None:
-            query = query.where(Expense.date <= filter.to_date)
-        if filter.is_credit is not None:
-            query = query.where(Expense.is_credit == filter.is_credit)
+        query = _apply_filter(query, filter)
 
         total = session.scalars(query).one()
 
@@ -123,12 +111,7 @@ def total_expenses_by_type(filter: ExpenseFilterDto) -> Iterable[TypeMonthTotalD
 
         query = query.join(ExpenseType, ExpenseType.id == Expense.expense_type_id)
 
-        if filter.from_date is not None:
-            query = query.where(Expense.date >= filter.from_date)
-        if filter.to_date is not None:
-            query = query.where(Expense.date <= filter.to_date)
-        if filter.is_credit is not None:
-            query = query.where(Expense.is_credit == filter.is_credit)
+        query = _apply_filter(query, filter)
 
         query = query.group_by(Expense.expense_type_id).group_by(year).group_by(month)
 
@@ -142,3 +125,49 @@ def total_expenses_by_type(filter: ExpenseFilterDto) -> Iterable[TypeMonthTotalD
             total=Decimal(result.total) / 100
         ) for result in query_result
     ]
+
+
+def get_repeating_expenses(filter: ExpenseFilterDto, minimum: int, take: int) -> Iterable[RepeatExpenseDto]:
+    
+    with get_session() as session:
+
+        note_column = func.min(func.trim(Expense.notes)).label('note')
+        count_column = func.count(Expense.id).label('count')
+        total_column = func.coalesce(func.sum(Expense.price_pence), 0).label('total')
+
+        query = select(
+                note_column,
+                count_column,
+                total_column)
+
+        query = _apply_filter(query, filter)
+        query = query.where(func.trim(Expense.notes) != '')
+        query = query.group_by(func.lower(func.trim(Expense.notes)))
+        query = query.having(count_column >= minimum)
+        query = query.order_by(total_column.desc())
+        query = query.limit(take)
+
+        query_result = session.execute(query).all()
+    
+    return [
+        RepeatExpenseDto(
+            count=result.count,
+            note=result.note,
+            total=Decimal(result.total) / 100
+        ) for result in query_result
+    ]
+
+
+@staticmethod
+def _apply_filter[t: Select](query: t, filter: ExpenseFilterDto) -> t:
+    if filter.from_date is not None:
+        query = query.where(Expense.date >= filter.from_date)
+    if filter.to_date is not None:
+        query = query.where(Expense.date <= filter.to_date)
+    if filter.is_credit is not None:
+        query = query.where(Expense.is_credit == filter.is_credit)
+    if filter.id is not None:
+        query = query.where(Expense.id == filter.id)
+
+    return query
+    

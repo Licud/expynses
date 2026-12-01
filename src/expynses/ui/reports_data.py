@@ -166,46 +166,6 @@ def left_to_spend(
     return income + carried_over - paid - debits - from_account
 
 
-# --- Repeat purchases ---
-
-
-@dataclass(frozen=True)
-class RepeatPurchase:
-    note: str
-    count: int
-    total: decimal.Decimal
-
-    @property
-    def average(self) -> decimal.Decimal:
-        return self.total / self.count
-
-
-def repeat_purchases(expenses: Iterable[ExpenseDto], minimum: int = 3, take: int = 20) -> list[RepeatPurchase]:
-    """Notes that keep coming back, biggest total first.
-
-    "Coffee" and "coffee " count as the same thing. Empty notes are ignored.
-    """
-    counts: dict[str, int] = defaultdict(int)
-    totals: dict[str, decimal.Decimal] = defaultdict(lambda: ZERO)
-    shown: dict[str, str] = {}
-    for e in expenses:
-        key = e.notes.strip().lower()
-        if not key:
-            continue
-        counts[key] += 1
-        totals[key] += e.price
-        shown.setdefault(key, e.notes.strip())
-    repeats = [RepeatPurchase(shown[k], counts[k], totals[k]) for k in counts if counts[k] >= minimum]
-    return sorted(repeats, key=lambda r: r.total, reverse=True)[:take]
-
-
-# SERVICE CANDIDATE: expenses.repeat_purchases(from_date, to_date, minimum, take) -> list[RepeatPurchaseDto]
-def repeat_purchases_in(months: list[datetime.date], minimum: int = 3, take: int = 20) -> list[RepeatPurchase]:
-    """The repeat purchases across the given months."""
-    expenses = search_expenses(ExpenseFilterDto(from_date=months[0], to_date=month_end(months[-1])))
-    return repeat_purchases(expenses, minimum, take)
-
-
 # --- Biggest purchases ---
 
 

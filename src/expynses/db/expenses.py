@@ -5,6 +5,7 @@ from datetime import date
 from collections.abc import Iterable
 
 from sqlalchemy import func, select, extract, Select
+from sqlalchemy.orm import joinedload
 
 from expynses.contracts.expenses import TypeMonthTotalDto
 from expynses.contracts.expenses_types import ExpenseTypeDto
@@ -39,8 +40,8 @@ def add_expense(
 def list_expenses(filter: ExpenseFilterDto) -> Iterable[ExpenseDto]:
 
     with get_session() as session:
-        query = select(Expense)
-        
+        query = select(Expense).options(joinedload(Expense.expense_type))
+       
         query = _apply_filter(query, filter)
 
         query = query.order_by(Expense.date.desc())
@@ -55,7 +56,8 @@ def list_expenses(filter: ExpenseFilterDto) -> Iterable[ExpenseDto]:
             price=Decimal(expense.price_pence) / 100,
             notes=expense.notes,
             is_credit=expense.is_credit,
-            expense_type=types_by_id[expense.expense_type_id],
+            expense_type=ExpenseTypeDto(id=expense.expense_type_id,
+                            name= expense.expense_type.name ),
         )
         for expense in expenses
     ]

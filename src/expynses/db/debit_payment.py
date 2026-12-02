@@ -3,10 +3,10 @@ import uuid
 
 from decimal import Decimal
 
-from datetime import datetime
+from datetime import datetime, date
 
 from collections.abc import Iterable
-from sqlalchemy import func, select, extract
+from sqlalchemy import func, select, extract, Select
 
 from expynses.contracts.debits import DebitPaymentDto, DebitPaymentFilterDto
 from expynses.contracts.totals import MonthTotalDto
@@ -57,17 +57,7 @@ def list_debit_payments(filter: DebitPaymentFilterDto) -> Iterable[DebitPaymentD
 
         query = select(DebitPayment)
 
-        if filter.id is not None:
-            query = query.where(DebitPayment.id == filter.id)
-        if filter.from_date is not None:
-            query = query.where(DebitPayment.date >= filter.from_date)
-        if filter.to_date is not None:
-            query = query.where(DebitPayment.date <= filter.to_date)
-        if filter.given_date is not None:
-            query = query.where(
-            extract("year", DebitPayment.date) == filter.given_date.year,
-            extract("month", DebitPayment.date) == filter.given_date.month,
-        )
+        query = _apply_filter(query, filter)
 
         payments = session.scalars(query).all()
 
@@ -86,17 +76,7 @@ def total_debit_payments(filter: DebitPaymentFilterDto) -> Decimal:
     with get_session() as session:
         query = select(func.coalesce(func.sum(DebitPayment.amount_pence), 0))
 
-        if filter.id is not None:
-            query = query.where(DebitPayment.id == filter.id)
-        if filter.from_date is not None:
-            query = query.where(DebitPayment.date >= filter.from_date)
-        if filter.to_date is not None:
-            query = query.where(DebitPayment.date <= filter.to_date)
-        if filter.given_date is not None:
-            query = query.where(
-            extract("year", DebitPayment.date) == filter.given_date.year,
-            extract("month", DebitPayment.date) == filter.given_date.month,
-        )
+        query = _apply_filter(query, filter)
 
         total = session.scalars(query).one()
 
@@ -110,7 +90,7 @@ def total_year_debit_payments(year: int) -> Iterable[MonthTotalDto]:
 
         query = (
             select(month, func.coalesce(func.sum(DebitPayment.amount_pence), 0).label("total"))
-            .where(extract("year", DebitPayment.date) == year)
+            .where(DebitPayment.date >= date(year, 1, 1), DebitPayment.date < date(year + 1, 1, 1))
             .group_by(month)
             .order_by(month)
         )
@@ -125,3 +105,20 @@ def total_year_debit_payments(year: int) -> Iterable[MonthTotalDto]:
     for month in range(1, 13):
         total_as_decimal = Decimal(totals.get(month, 0)) / 100
         yield MonthTotalDto(month=month, total=total_as_decimal)
+
+
+@staticmethod
+def _apply_filter[t: Select](query: t, filter: DebitPaymentFilterDto) -> t:
+    if filter.id is not None:
+        query = query.where(DebitPayment.id == filter.id)
+    if filter.from_date is not None:
+        query = query.where(DebitPayment.date >= filter.from_date)
+    if filter.to_date is not None:
+        query = query.where(DebitPayment.date <= filter.to_date)
+    if filter.given_date is not None:
+        query = query.where(
+        extract("year", DebitPayment.date) == filter.given_date.year,
+        extract("month", DebitPayment.date) == filter.given_date.month,
+    )
+
+    return query

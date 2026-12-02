@@ -4,14 +4,14 @@ from typing import Iterable
 from ._engine import get_session
 from ._models import Income
 
-from sqlalchemy import func, select, delete, extract
+from sqlalchemy import func, select, delete, extract, Select
 
 from expynses.contracts.incomes import IncomeDto, IncomeFilterDto, NewIncomeDto
 from expynses.contracts.totals import MonthTotalDto
 
 from decimal import Decimal
+from datetime import date
 import uuid
-
 
 
 def add_income(
@@ -37,12 +37,7 @@ def list_incomes(filter: IncomeFilterDto) -> Iterable[IncomeDto]:
     with get_session() as session:
         query = select(Income)
 
-        if filter.from_date is not None:
-            query = query.where(Income.date >= filter.from_date)
-        if filter.to_date is not None:
-            query = query.where(Income.date <= filter.to_date)
-        if filter.take is not None:
-            query = query.limit(filter.take)
+        query = _apply_filter(query, filter)
 
         query = query.order_by(Income.date.desc())
         incomes = session.scalars(query).all()
@@ -62,12 +57,7 @@ def total_income(filter: IncomeFilterDto) -> Decimal:
     with get_session() as session:
         query = select(func.coalesce(func.sum(Income.amount_pence), 0))
 
-        if filter.from_date is not None:
-            query = query.where(Income.date >= filter.from_date)
-        if filter.to_date is not None:
-            query = query.where(Income.date <= filter.to_date)
-        if filter.take is not None:
-            query = query.limit(filter.take)
+        query = _apply_filter(query, filter)
 
         total = session.scalars(query).one()
 
@@ -88,7 +78,7 @@ def total_year_income(year: int) -> Iterable[MonthTotalDto]:
 
         query = (
             select(month, func.coalesce(func.sum(Income.amount_pence), 0).label("total"))
-            .where(extract("year", Income.date) == year)
+            .where(Income.date >= date(year, 1, 1), Income.date < date(year + 1, 1, 1))      
             .group_by(month)
             .order_by(month)
         )
@@ -103,3 +93,15 @@ def total_year_income(year: int) -> Iterable[MonthTotalDto]:
     for month in range(1, 13):
         total_as_decimal = Decimal(totals.get(month, 0)) / 100
         yield MonthTotalDto(month=month, total=total_as_decimal)
+
+
+@staticmethod
+def _apply_filter[t: Select](query: t, filter: IncomeFilterDto) -> t:
+    if filter.from_date is not None:
+        query = query.where(Income.date >= filter.from_date)
+    if filter.to_date is not None:
+        query = query.where(Income.date <= filter.to_date)
+    if filter.take is not None:
+        query = query.limit(filter.take)
+
+    return query

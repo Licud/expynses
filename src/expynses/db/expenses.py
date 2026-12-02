@@ -47,8 +47,6 @@ def list_expenses(filter: ExpenseFilterDto) -> Iterable[ExpenseDto]:
         query = query.order_by(Expense.date.desc())
         expenses = session.scalars(query).all()
 
-    types_by_id = {et.id: et for et in list_expense_types()}
-
     return [
         ExpenseDto(
             id=expense.id,
@@ -82,7 +80,8 @@ def total_year_expenses(year: int, is_credit: bool) -> Iterable[MonthTotalDto]:
 
         query = (
             select(month, func.coalesce(func.sum(Expense.price_pence), 0).label("total"))
-            .where(extract("year", Expense.date) == year, Expense.is_credit == is_credit)
+            .where(Expense.date >= date(year, 1, 1), Expense.date < date(year + 1, 1, 1))
+            .where(Expense.is_credit == is_credit)
             .group_by(month)
             .order_by(month)
         )

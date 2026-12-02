@@ -1,10 +1,11 @@
 import uuid
 from decimal import Decimal
+from datetime import date
 
 from ._engine import get_session
 from ._models import CreditPayment
 
-from sqlalchemy import func, select, delete, extract
+from sqlalchemy import func, select, delete, extract, Select
 from collections.abc import Iterable
 
 from expynses.contracts.credit_payments import CreditPaymentDto, CreditPaymentFilterDto, NewCreditPaymentDto
@@ -34,14 +35,7 @@ def list_credit_payments(filter: CreditPaymentFilterDto) -> Iterable[CreditPayme
     with get_session() as session:
         query = select(CreditPayment)
 
-        if filter.from_date is not None:
-            query = query.where(CreditPayment.date >= filter.from_date)
-        if filter.to_date is not None:
-            query = query.where(CreditPayment.date <= filter.to_date)
-        if filter.id is not None:
-            query = query.where(CreditPayment.id == filter.id)
-        if filter.is_external is not None:
-            query = query.where(CreditPayment.is_external == filter.is_external)
+        query = _apply_filter(query, filter)
 
         query = query.order_by(CreditPayment.date.desc())
         credit_payments = session.scalars(query).all()
@@ -61,14 +55,7 @@ def total_credit_payments(filter: CreditPaymentFilterDto) -> Decimal:
     with get_session() as session:
         query = select(func.coalesce(func.sum(CreditPayment.amount_pence), 0))
 
-        if filter.from_date is not None:
-            query = query.where(CreditPayment.date >= filter.from_date)
-        if filter.to_date is not None:
-            query = query.where(CreditPayment.date <= filter.to_date)
-        if filter.id is not None:
-            query = query.where(CreditPayment.id == filter.id)
-        if filter.is_external is not None:
-            query = query.where(CreditPayment.is_external == filter.is_external)
+        query = _apply_filter(query, filter)
 
         total = session.scalars(query).one()
 
@@ -90,7 +77,7 @@ def total_year_credit_payments(year: int, is_external: bool | None = None) -> It
 
         query = (
             select(month, func.coalesce(func.sum(CreditPayment.amount_pence), 0).label("total"))
-            .where(extract("year", CreditPayment.date) == year)   
+            .where(CreditPayment.date >= date(year, 1, 1), CreditPayment.date < date(year + 1, 1, 1))  
         )
         
         if is_external is not None:
@@ -108,3 +95,17 @@ def total_year_credit_payments(year: int, is_external: bool | None = None) -> It
     for month in range(1, 13):
         total_as_decimal = Decimal(totals.get(month, 0)) / 100
         yield MonthTotalDto(month=month, total=total_as_decimal)
+
+
+@staticmethod
+def _apply_filter[t: Select](query: t, filter: CreditPaymentFilterDto) -> t:
+    if filter.from_date is not None:
+        query = query.where(CreditPayment.date >= filter.from_date)
+    if filter.to_date is not None:
+        query = query.where(CreditPayment.date <= filter.to_date)
+    if filter.id is not None:
+        query = query.where(CreditPayment.id == filter.id)
+    if filter.is_external is not None:
+        query = query.where(CreditPayment.is_external == filter.is_external)
+
+    return query

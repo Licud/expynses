@@ -5,6 +5,7 @@ import datetime
 import flet as ft
 
 from expynses.contracts.expenses import ExpenseDto
+from expynses.services.expenses import top_expenses
 from expynses.ui import theme
 from expynses.ui.charts import Bar, Group, bar_chart, legend
 from expynses.ui.expense_type_icons import icon_for_type
@@ -16,7 +17,7 @@ from expynses.ui.report_widgets import (
     signed_money,
     stat_tile,
 )
-from expynses.ui.reports_data import ZERO, MonthFigures, biggest_purchases, year_figures
+from expynses.ui.reports_data import ZERO, MonthFigures, year_figures
 
 ACCOUNT_COLOR = theme.SLATE
 DEBT_COLOR = theme.AMBER
@@ -202,7 +203,9 @@ def year_view(page: ft.Page) -> ft.Control:
         stats_box.content = _stats(figures)
         chart_box.content = _chart(figures, this_month)
         tiles.controls = [_month_tile(f, this_month) for f in figures]
-        biggest_box.content = _biggest_card(biggest_purchases(state["year"]))
+        biggest_box.content = _biggest_card(
+            list(top_expenses(datetime.date(state["year"], 1, 1), datetime.date(state["year"], 12, 31)))
+        )
 
     def shift(delta: int):
         state["year"] += delta

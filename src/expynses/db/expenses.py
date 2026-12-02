@@ -5,6 +5,7 @@ from datetime import date
 from collections.abc import Iterable
 
 from sqlalchemy import func, select, extract, Select
+from sqlalchemy.orm import joinedload
 
 from expynses.contracts.expenses import TypeMonthTotalDto
 from expynses.contracts.expenses_types import ExpenseTypeDto
@@ -39,14 +40,12 @@ def add_expense(
 def list_expenses(filter: ExpenseFilterDto) -> Iterable[ExpenseDto]:
 
     with get_session() as session:
-        query = select(Expense)
-        
+        query = select(Expense).options(joinedload(Expense.expense_type))
+       
         query = _apply_filter(query, filter)
 
         query = query.order_by(Expense.date.desc())
         expenses = session.scalars(query).all()
-
-    types_by_id = {et.id: et for et in list_expense_types()}
 
     return [
         ExpenseDto(
@@ -55,7 +54,8 @@ def list_expenses(filter: ExpenseFilterDto) -> Iterable[ExpenseDto]:
             price=Decimal(expense.price_pence) / 100,
             notes=expense.notes,
             is_credit=expense.is_credit,
-            expense_type=types_by_id[expense.expense_type_id],
+            expense_type=ExpenseTypeDto(id=expense.expense_type_id,
+                            name= expense.expense_type.name ),
         )
         for expense in expenses
     ]
@@ -80,7 +80,8 @@ def total_year_expenses(year: int, is_credit: bool) -> Iterable[MonthTotalDto]:
 
         query = (
             select(month, func.coalesce(func.sum(Expense.price_pence), 0).label("total"))
-            .where(extract("year", Expense.date) == year, Expense.is_credit == is_credit)
+            .where(Expense.date >= date(year, 1, 1), Expense.date < date(year + 1, 1, 1))
+            .where(Expense.is_credit == is_credit)
             .group_by(month)
             .order_by(month)
         )
@@ -155,6 +156,33 @@ def get_repeating_expenses(filter: ExpenseFilterDto, minimum: int, take: int) ->
             note=result.note,
             total=Decimal(result.total) / 100
         ) for result in query_result
+    ]
+
+
+def get_biggest_expenses(filter: ExpenseFilterDto, take: int) -> Iterable[ExpenseDto]:
+
+    with get_session() as session:
+        query = select(Expense)
+
+        query = _apply_filter(query, filter)
+
+        query = query.order_by(Expense.price_pence.desc())
+        query = query.limit(take)
+
+        expenses = session.scalars(query).all()
+
+    types_by_id = {et.id: et for et in list_expense_types()}
+
+    return [
+        ExpenseDto(
+            id=expense.id,
+            date=expense.date,
+            price=Decimal(expense.price_pence) / 100,
+            notes=expense.notes,
+            is_credit=expense.is_credit,
+            expense_type=types_by_id[expense.expense_type_id],
+        )
+        for expense in expenses
     ]
 
 

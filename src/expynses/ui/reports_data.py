@@ -15,9 +15,9 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 
 from expynses.contracts.credit_payments import CreditPaymentDto
-from expynses.contracts.expenses import ExpenseDto, ExpenseFilterDto
+from expynses.contracts.expenses import ExpenseDto
 from expynses.contracts.incomes import IncomeDto
-from expynses.services.expenses import search_expenses, spending_by_type
+from expynses.services.expenses import spending_by_type
 from expynses.services.expenses_types import get_expense_types
 from expynses.services.totals import monthly_figures
 
@@ -164,21 +164,6 @@ def left_to_spend(
     paid = sum((e.price for e in expenses if not e.is_credit), ZERO)
     from_account = sum((p.amount for p in payments if not p.is_external), ZERO)
     return income + carried_over - paid - debits - from_account
-
-
-# --- Biggest purchases ---
-
-
-def top_by_price(expenses: Iterable[ExpenseDto], take: int = 10) -> list[ExpenseDto]:
-    """The most expensive expenses, biggest first. Ties keep their original order."""
-    return sorted(expenses, key=lambda e: e.price, reverse=True)[:take]
-
-
-# SERVICE CANDIDATE: expenses.top_expenses(from_date, to_date, take) -> list[ExpenseDto]
-def biggest_purchases(year: int, take: int = 10) -> list[ExpenseDto]:
-    """The biggest single purchases of a year, card or not."""
-    first, last = datetime.date(year, 1, 1), datetime.date(year, 12, 31)
-    return top_by_price(search_expenses(ExpenseFilterDto(from_date=first, to_date=last)), take)
 
 
 # --- No-spend days ---

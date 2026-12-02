@@ -34,3 +34,12 @@ def repeat_purchases(from_date: date, to_date: date, minimum: int = 3, take: int
         to_date=to_date)
     
     return db_expenses.get_repeating_expenses(filter=filter, minimum=minimum, take=take)
+
+
+def top_expenses(from_date: date, to_date: date, take: int = 10) -> Iterable[expense_contracts.ExpenseDto]:
+    
+    filter = expense_contracts.ExpenseFilterDto(
+        from_date=from_date,
+        to_date=to_date
+    )
+    return db_expenses.get_biggest_expenses(filter=filter, take=take)

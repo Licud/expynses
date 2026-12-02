@@ -158,6 +158,33 @@ def get_repeating_expenses(filter: ExpenseFilterDto, minimum: int, take: int) ->
     ]
 
 
+def get_biggest_expenses(filter: ExpenseFilterDto, take: int) -> Iterable[ExpenseDto]:
+
+    with get_session() as session:
+        query = select(Expense)
+
+        query = _apply_filter(query, filter)
+
+        query = query.order_by(Expense.price_pence.desc())
+        query = query.limit(take)
+
+        expenses = session.scalars(query).all()
+
+    types_by_id = {et.id: et for et in list_expense_types()}
+
+    return [
+        ExpenseDto(
+            id=expense.id,
+            date=expense.date,
+            price=Decimal(expense.price_pence) / 100,
+            notes=expense.notes,
+            is_credit=expense.is_credit,
+            expense_type=types_by_id[expense.expense_type_id],
+        )
+        for expense in expenses
+    ]
+
+
 @staticmethod
 def _apply_filter[t: Select](query: t, filter: ExpenseFilterDto) -> t:
     if filter.from_date is not None:

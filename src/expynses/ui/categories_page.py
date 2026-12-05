@@ -17,7 +17,6 @@ from expynses.ui.reports_data import (
     ZERO,
     CategorySpending,
     add_months,
-    all_category_names,
     category_spending,
     month_end,
     months_ending,
@@ -381,7 +380,7 @@ def categories_view(page: ft.Page) -> ft.Control:
     def draw_chart():
         data: CategorySpending = state["data"]
         chart_box.content = _chart(
-            data, all_category_names(), this_month, state["style"], state["focus"], pick_style, toggle_focus
+            data, data.all_names, this_month, state["style"], state["focus"], pick_style, toggle_focus
         )
 
     def load():
@@ -402,7 +401,7 @@ def categories_view(page: ft.Page) -> ft.Control:
         draw_chart()
         repeats = list(repeat_purchases(first, month_end(last)))
         period = f"in the last {count} months" if first <= this_month <= last else "in these months"
-        body.controls = [_stats(data), chart_box, _heatmap(data, all_category_names(), this_month),
+        body.controls = [_stats(data), chart_box, _heatmap(data, data.all_names, this_month),
                          _repeats_card(repeats, period), ft.Container(height=8)]
 
     def refresh():

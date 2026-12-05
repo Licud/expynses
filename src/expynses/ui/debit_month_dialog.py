@@ -5,7 +5,7 @@ import datetime
 import decimal
 import math
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
 import flet as ft
@@ -64,10 +64,13 @@ def _due_in(template: DebitTemplateDto, month: datetime.date) -> bool:
     return True
 
 
-def month_debits(month: datetime.date) -> list[MonthDebit]:
+def month_debits(month: datetime.date, templates: Iterable[DebitTemplateDto] | None = None) -> list[MonthDebit]:
     """The debits that belong in a month: active ones that are due, plus any
-    already applied that month even if they've since been paused."""
-    templates = search_debit_templates(DebitTemplateFilterDto())
+    already applied that month even if they've since been paused.
+
+    Pass `templates` if they're already loaded, so they aren't fetched twice."""
+    if templates is None:
+        templates = search_debit_templates(DebitTemplateFilterDto())
     payments = {
         p.template_id: p
         for p in list_debit_payments(DebitPaymentFilterDto(given_date=month))

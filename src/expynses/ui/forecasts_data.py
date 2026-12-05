@@ -110,12 +110,13 @@ class ForecastInputs:
 def load_inputs(today: datetime.date | None = None) -> ForecastInputs:
     today = today or datetime.date.today()
     start_of_month = today.replace(day=1)
+    templates = list(search_debit_templates(DebitTemplateFilterDto()))
 
     return ForecastInputs(
         today=today,
         start=left_to_spend_for_month(start_of_month),
-        pending_now=sum((d.amount for d in pending(month_debits(start_of_month))), ZERO),
-        templates=list(search_debit_templates(DebitTemplateFilterDto())),
+        pending_now=sum((d.amount for d in pending(month_debits(start_of_month, templates))), ZERO),
+        templates=templates,
         figures=list(monthly_figures(today.year)),
     )
 

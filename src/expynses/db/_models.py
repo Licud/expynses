@@ -13,7 +13,7 @@ class Expense(Base):
     expense_type: Mapped[ExpenseType] = relationship()
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
-    date: Mapped[datetime.date]
+    date: Mapped[datetime.date] = mapped_column(index=True)
     price_pence: Mapped[int] 
     notes: Mapped[str]
     is_credit: Mapped[bool]
@@ -31,7 +31,7 @@ class Income(Base):
     __tablename__ = "incomes"
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
-    date: Mapped[datetime.date]
+    date: Mapped[datetime.date] = mapped_column(index=True)
     amount_pence: Mapped[int]
     source: Mapped[str]
 
@@ -40,7 +40,7 @@ class CreditPayment(Base):
     __tablename__ = "credit_payments"
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
-    date: Mapped[datetime.date]
+    date: Mapped[datetime.date] = mapped_column(index=True)
     amount_pence: Mapped[int]
     is_external: Mapped[bool]
 
@@ -70,6 +70,6 @@ class DebitPayment(Base):
     __table_args__ = (UniqueConstraint("template_id", "date"),)
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
-    date: Mapped[datetime.date]
+    date: Mapped[datetime.date] = mapped_column(index=True)
     amount_pence: Mapped[int]
     template_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("debit_templates.id"))

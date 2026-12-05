@@ -112,6 +112,7 @@ def year_figures(year: int) -> list[MonthFigures]:
 class CategorySpending:
     months: list[datetime.date]
     categories: list[str]  # every category with spending, biggest total first
+    all_names: list[str]  # every expense type, in the backend's order (keeps colours stable)
     amounts: dict[tuple[str, datetime.date], decimal.Decimal]
 
     def amount(self, category: str, month: datetime.date) -> decimal.Decimal:
@@ -139,9 +140,10 @@ def category_spending(months: list[datetime.date]) -> CategorySpending:
     for (name, _), amount in amounts.items():
         totals[name] += amount
     # Keep the type list's order for ties, so colours and rows stay put.
-    order = {t.name: i for i, t in enumerate(get_expense_types())}
+    all_names = [t.name for t in get_expense_types()]
+    order = {name: i for i, name in enumerate(all_names)}
     categories = sorted(totals, key=lambda n: (-totals[n], order.get(n, len(order))))
-    return CategorySpending(months=months, categories=categories, amounts=dict(amounts))
+    return CategorySpending(months=months, categories=categories, all_names=all_names, amounts=dict(amounts))
 
 
 # --- Left to spend ---
@@ -191,8 +193,3 @@ def no_spend_days(expenses: Iterable[ExpenseDto], start: datetime.date, end: dat
         run = run + 1 if flag else 0
         longest = max(longest, run)
     return NoSpendDays(days=len(flags), no_spend=sum(flags), longest_run=longest, current_run=run)
-
-
-def all_category_names() -> list[str]:
-    """Every expense type, in the backend's order (used to keep colours stable)."""
-    return [t.name for t in get_expense_types()]

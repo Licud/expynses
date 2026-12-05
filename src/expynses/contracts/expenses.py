@@ -17,6 +17,15 @@ class NewExpenseDto:
 
 
 @dataclass(frozen=True, kw_only=True)
+class UpdateExpenseDto:
+    date: date
+    price: Decimal
+    notes: str
+    is_credit: bool
+    expense_type_id: uuid.UUID
+
+
+@dataclass(frozen=True, kw_only=True)
 class ExpenseDto:
     id: uuid.UUID
     date: date

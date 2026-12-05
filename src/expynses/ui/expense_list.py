@@ -4,7 +4,7 @@ decides when to load."""
 
 import decimal
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from itertools import groupby
 
 import flet as ft
@@ -28,7 +28,11 @@ def _payment_tag(is_credit: bool) -> ft.Control:
     )
 
 
-def _transaction_row(expense: ExpenseDto) -> ft.Control:
+def _transaction_row(
+    expense: ExpenseDto,
+    on_edit: Callable[[ExpenseDto], None],
+    on_delete: Callable[[ExpenseDto], None],
+) -> ft.Control:
     name = expense.expense_type.name
     text_lines: list[ft.Control] = [
         ft.Text(name, size=14, weight=ft.FontWeight.W_500, color=theme.TEXT)
@@ -63,6 +67,8 @@ def _transaction_row(expense: ExpenseDto) -> ft.Control:
                         width=100,
                         alignment=ft.Alignment.CENTER_RIGHT,
                     ),
+                    theme.icon_button(ft.Icons.EDIT_OUTLINED, "Edit", lambda: on_edit(expense), size=30),
+                    theme.icon_button(ft.Icons.DELETE_OUTLINE, "Delete", lambda: on_delete(expense), size=30),
                 ],
                 spacing=14,
                 vertical_alignment=ft.CrossAxisAlignment.CENTER,
@@ -86,19 +92,31 @@ def _day_header(expenses: list[ExpenseDto]) -> ft.Control:
     )
 
 
-def transactions_card(expenses: Sequence[ExpenseDto]) -> ft.Control:
-    """Every expense, grouped under a header for each day, newest day first."""
+def transactions_card(
+    expenses: Sequence[ExpenseDto],
+    on_edit: Callable[[ExpenseDto], None],
+    on_delete: Callable[[ExpenseDto], None],
+    newest_first: bool = True,
+    on_toggle_sort: Callable[[], None] | None = None,
+) -> ft.Control:
+    """Every expense, grouped under a header for each day, each with edit and
+    delete buttons. Days run newest first unless newest_first is off; when
+    on_toggle_sort is given, a button in the title flips the order."""
     total = sum((e.price for e in expenses), ZERO)
-    title = theme.card_title(
-        "Transactions",
-        ft.Row(
-            [
-                theme.badge(str(len(expenses))),
-                ft.Text(theme.money(total), size=13, color=theme.MUTED),
-            ],
-            spacing=10,
-        ),
-    )
+    title_extras: list[ft.Control] = [
+        theme.badge(str(len(expenses))),
+        ft.Text(theme.money(total), size=13, color=theme.MUTED),
+    ]
+    if on_toggle_sort is not None:
+        title_extras.append(
+            theme.icon_button(
+                ft.Icons.ARROW_DOWNWARD if newest_first else ft.Icons.ARROW_UPWARD,
+                "Newest first (click for oldest)" if newest_first else "Oldest first (click for newest)",
+                on_toggle_sort,
+                size=28,
+            )
+        )
+    title = theme.card_title("Transactions", ft.Row(title_extras, spacing=10))
 
     if not expenses:
         body: ft.Control = ft.Container(
@@ -115,11 +133,11 @@ def transactions_card(expenses: Sequence[ExpenseDto]) -> ft.Control:
         )
     else:
         rows: list[ft.Control] = []
-        ordered = sorted(expenses, key=lambda e: e.date, reverse=True)
+        ordered = sorted(expenses, key=lambda e: e.date, reverse=newest_first)
         for _, group in groupby(ordered, key=lambda e: e.date):
             day = list(group)
             rows.append(_day_header(day))
-            rows += [_transaction_row(e) for e in day]
+            rows += [_transaction_row(e, on_edit, on_delete) for e in day]
         body = ft.Column(rows, spacing=0)
 
     return theme.card(

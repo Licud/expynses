@@ -9,7 +9,7 @@ from sqlalchemy.orm import joinedload
 
 from expynses.contracts.expenses import TypeMonthTotalDto
 from expynses.contracts.expenses_types import ExpenseTypeDto
-from expynses.contracts.expenses import ExpenseDto, ExpenseFilterDto, NewExpenseDto, RepeatExpenseDto
+from expynses.contracts.expenses import ExpenseDto, ExpenseFilterDto, NewExpenseDto, RepeatExpenseDto, UpdateExpenseDto
 from expynses.db.expense_types import list_expense_types
 from expynses.contracts.totals import MonthTotalDto
 
@@ -59,6 +59,28 @@ def list_expenses(filter: ExpenseFilterDto) -> Iterable[ExpenseDto]:
         )
         for expense in expenses
     ]
+
+
+def delete_expense(expense_id: uuid.UUID) -> None:
+
+    with get_session() as session:
+        expense = session.get(Expense, expense_id)
+        if expense is not None:
+            session.delete(expense)
+            session.commit()
+
+
+def update_expense(expense_id: uuid.UUID, update_expense: UpdateExpenseDto) -> None:
+
+    with get_session() as session:
+        expense = session.get(Expense, expense_id)
+        if expense is not None:
+            expense.date = update_expense.date
+            expense.price_pence = round(update_expense.price * 100)
+            expense.notes = update_expense.notes
+            expense.is_credit = update_expense.is_credit
+            expense.expense_type_id = update_expense.expense_type_id
+            session.commit()            
 
 
 def total_expenses(filter: ExpenseFilterDto) -> Decimal:

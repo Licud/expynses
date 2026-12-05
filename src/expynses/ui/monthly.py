@@ -3,6 +3,7 @@ import datetime
 import decimal
 
 from collections.abc import Sequence
+from functools import partial
 
 import flet as ft
 
@@ -11,7 +12,7 @@ from expynses.contracts.debits import DebitPaymentFilterDto
 from expynses.contracts.expenses import ExpenseDto, ExpenseFilterDto
 from expynses.contracts.incomes import IncomeDto, IncomeFilterDto
 from expynses.services.credit_payments import delete_credit_payment, search_credit_payments
-from expynses.services.expenses import search_expenses
+from expynses.services.expenses import delete_expense, search_expenses
 from expynses.services.incomes import delete_income, search_incomes
 from expynses.services.totals import balance, credit_balance, total_debit_payments
 from expynses.ui import theme
@@ -189,6 +190,8 @@ def monthly_view(page: ft.Page) -> ft.Control:
 
     # The first day of the month being shown.
     month = {"start": this_month}
+    # Transactions run newest day first by default; the card's sort button flips it.
+    sort = {"newest_first": True}
 
     month_title = theme.heading("", size=30)
 
@@ -244,6 +247,25 @@ def monthly_view(page: ft.Page) -> ft.Control:
             delete,
         )
 
+    def edit_expense(expense: ExpenseDto):
+        open_add_dialog(page, "Edit expense", partial(expense_form, expense=expense), on_saved=refresh)
+
+    def toggle_sort():
+        sort["newest_first"] = not sort["newest_first"]
+        refresh()
+
+    def ask_delete_expense(expense: ExpenseDto):
+        def delete():
+            delete_expense(expense.id)
+            refresh()
+
+        confirm_delete(
+            page,
+            f"Delete the {theme.money(expense.price)} {expense.expense_type.name} expense on "
+            f"{expense.date.strftime('%d %b')}?",
+            delete,
+        )
+
     def load():
         start, end = date_range()
         expenses = list(search_expenses(ExpenseFilterDto(from_date=start, to_date=end)))
@@ -269,7 +291,13 @@ def monthly_view(page: ft.Page) -> ft.Control:
             accent=theme.MAUVE,
         )
         debits_box.content = ticked_debits_card(this_months_debits, on_untick=untick, on_open=open_debits)
-        transactions_box.content = transactions_card(expenses)
+        transactions_box.content = transactions_card(
+            expenses,
+            on_edit=edit_expense,
+            on_delete=ask_delete_expense,
+            newest_first=sort["newest_first"],
+            on_toggle_sort=toggle_sort,
+        )
         categories_box.content = category_card(expenses)
         incomes_box.content = income_card(
             incomes, on_delete=ask_delete_income, title="Income", empty_text="No income this month", show_date=False

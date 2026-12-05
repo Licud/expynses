@@ -13,11 +13,11 @@ from expynses.contracts.debits import (
     NewDebitTemplateDto,
     UpdateDebitTemplateDto,
 )
-from expynses.contracts.expenses import NewExpenseDto
+from expynses.contracts.expenses import ExpenseDto, NewExpenseDto, UpdateExpenseDto
 from expynses.contracts.incomes import NewIncomeDto
 from expynses.services.credit_payments import add_credit_payment
 from expynses.services.debits import add_debit_template, update_debit_template
-from expynses.services.expenses import add_expense
+from expynses.services.expenses import add_expense, update_expense
 from expynses.services.expenses_types import get_expense_types
 from expynses.services.incomes import add_income
 from expynses.services.totals import credit_balance
@@ -63,13 +63,15 @@ def expense_form(
     page: ft.Page,
     on_saved: Callable[[bool], None] | None = None,
     default_date: datetime.date | None = None,
+    expense: ExpenseDto | None = None,
 ) -> ft.Control:
-    """The 'add expense' fields.
+    """The 'add expense' fields, or 'edit expense' when an expense is given.
 
     After an expense is stored, on_saved(add_another) is called, where
-    add_another says whether the user ticked "Add another".
+    add_another says whether the user ticked "Add another"; editing never adds another.
     """
-    start_date = default_date or datetime.date.today()
+    editing = expense is not None
+    start_date = expense.date if expense else (default_date or datetime.date.today())
 
     # --- The input controls ---
     date_field = ft.TextField(
@@ -83,14 +85,22 @@ def expense_form(
     price = ft.TextField(
         label="Price",
         prefix="£",
+        value=f"{expense.price:.2f}" if expense else "",
         keyboard_type=ft.KeyboardType.NUMBER,
         border_radius=10,
     )
-    notes = ft.TextField(label="Notes", multiline=True, min_lines=2, border_radius=10)
-    is_credit = theme.toggle()
-    add_another = theme.toggle(value=True)
+    notes = ft.TextField(
+        label="Notes",
+        value=expense.notes if expense else "",
+        multiline=True,
+        min_lines=2,
+        border_radius=10,
+    )
+    is_credit = theme.toggle(value=expense.is_credit if expense else False)
+    add_another = theme.toggle(value=not editing)
     expense_type = ft.Dropdown(
         label="Type",
+        value=str(expense.expense_type.id) if expense else None,
         border_radius=10,
         expand=True,
         options=[
@@ -134,19 +144,32 @@ def expense_form(
             page.update()
             return
 
-        add_expense(
-            NewExpenseDto(
-                date=datetime.datetime.strptime(date_field.value, DATE_FORMAT).date(),
-                price=price_value,
-                notes=notes.value or "",
-                is_credit=is_credit.value,
-                expense_type_id=uuid.UUID(expense_type.value),
+        date_value = datetime.datetime.strptime(date_field.value, DATE_FORMAT).date()
+        if expense:
+            update_expense(
+                expense.id,
+                UpdateExpenseDto(
+                    date=date_value,
+                    price=price_value,
+                    notes=notes.value or "",
+                    is_credit=bool(is_credit.value),
+                    expense_type_id=uuid.UUID(expense_type.value),
+                ),
             )
-        )
+        else:
+            add_expense(
+                NewExpenseDto(
+                    date=date_value,
+                    price=price_value,
+                    notes=notes.value or "",
+                    is_credit=bool(is_credit.value),
+                    expense_type_id=uuid.UUID(expense_type.value),
+                )
+            )
 
         # Keep the date, type and card choice for the next entry in a run;
         # clear what is different every time.
-        keep_open = bool(add_another.value)
+        keep_open = bool(add_another.value) and not editing
         if keep_open:
             price.value = ""
             notes.value = ""
@@ -155,7 +178,7 @@ def expense_form(
         # the toast; otherwise closing would dismiss the toast instead.
         if on_saved is not None:
             on_saved(keep_open)
-        show_toast(page, "Expense saved")
+        show_toast(page, "Expense updated" if editing else "Expense saved")
         page.update()
         if keep_open:
             await price.focus()
@@ -172,9 +195,9 @@ def expense_form(
             ft.Row([expense_type]),
             notes,
             theme.toggle_row("Paid by credit card", is_credit),
-            theme.toggle_row("Add another after saving", add_another),
+            theme.toggle_row("Add another after saving", add_another, visible=not editing),
             ft.FilledButton(
-                "Save expense",
+                "Save changes" if editing else "Save expense",
                 icon=ft.Icons.SAVE,
                 on_click=save,
                 height=44,

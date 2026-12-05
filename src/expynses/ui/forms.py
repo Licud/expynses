@@ -113,12 +113,22 @@ def expense_form(
         ],
     )
 
-    # --- The date picker pop-up ---
+    # --- The date picker pop-up, plus previous/next day buttons ---
+    def current_date() -> datetime.date:
+        return datetime.datetime.strptime(date_field.value, DATE_FORMAT).date()
+
+    def set_date(day: datetime.date):
+        date_field.value = day.strftime(DATE_FORMAT)
+        date_picker.value = day
+        page.update()
+
     def date_picked():
         if date_picker.value is None:
             return
-        date_field.value = picked_date(date_picker.value).strftime(DATE_FORMAT)
-        page.update()
+        set_date(picked_date(date_picker.value))
+
+    def shift_day(days: int):
+        set_date(current_date() + datetime.timedelta(days=days))
 
     date_picker = ft.DatePicker(value=start_date, on_change=date_picked)
 
@@ -144,7 +154,7 @@ def expense_form(
             page.update()
             return
 
-        date_value = datetime.datetime.strptime(date_field.value, DATE_FORMAT).date()
+        date_value = current_date()
         if expense:
             update_expense(
                 expense.id,
@@ -183,14 +193,40 @@ def expense_form(
         if keep_open:
             await price.focus()
 
+    # --- Ctrl+S saves (Cmd+S on a Mac), but only from the notes box: it's the
+    # last field, so the shortcut finishes an entry. The dialog puts back the
+    # page's previous key handler when it closes. ---
+    in_notes = {"focused": False}
+
+    def notes_focus(focused: bool):
+        in_notes["focused"] = focused
+
+    notes.on_focus = lambda: notes_focus(True)
+    notes.on_blur = lambda: notes_focus(False)
+
+    async def key_pressed(e: ft.KeyboardEvent):
+        if in_notes["focused"] and e.key.upper() == "S" and (e.ctrl or e.meta):
+            await save()
+
+    page.on_keyboard_event = key_pressed
+
     # --- Layout: the fields stacked top to bottom ---
+    date_field.expand = True
     return ft.Column(
         width=360,
         tight=True,
         spacing=16,
         horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
         controls=[
-            date_field,
+            ft.Row(
+                [
+                    theme.icon_button(ft.Icons.CHEVRON_LEFT, "Previous day", lambda: shift_day(-1)),
+                    date_field,
+                    theme.icon_button(ft.Icons.CHEVRON_RIGHT, "Next day", lambda: shift_day(1)),
+                ],
+                spacing=6,
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+            ),
             price,
             ft.Row([expense_type]),
             notes,
@@ -201,6 +237,7 @@ def expense_form(
                 icon=ft.Icons.SAVE,
                 on_click=save,
                 height=44,
+                tooltip="Ctrl+S from Notes",
             ),
         ],
     )

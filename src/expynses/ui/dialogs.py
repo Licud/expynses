@@ -15,9 +15,17 @@ def open_add_dialog(
     default_date: datetime.date | None = None,
 ) -> None:
     """Show a form in a dialog. The dialog closes after a save unless the form's
-    "add another" switch is on; on_saved runs after every save."""
+    "add another" switch is on; on_saved runs after every save.
+
+    A form may set page.on_keyboard_event for shortcuts; the page's previous
+    handler comes back when the dialog closes."""
+    previous_key_handler = page.on_keyboard_event
+
+    def restore_keys():
+        page.on_keyboard_event = previous_key_handler
 
     def close():
+        restore_keys()
         dialog.open = False
         page.update()
 
@@ -42,6 +50,7 @@ def open_add_dialog(
             alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
         ),
         content=build_form(page, on_saved=saved, default_date=default_date),
+        on_dismiss=lambda: restore_keys(),
     )
     page.show_dialog(dialog)
 

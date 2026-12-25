@@ -37,8 +37,6 @@ def _month_label(month: datetime.date, count: int) -> str:
     return month.strftime("%b %y") if count > 3 and month.month == 1 else month.strftime("%b")
 
 
-# SERVICE CANDIDATE: comparing a type's latest month to its earlier average is
-# reporting logic; could be part of expenses.spending_by_type's result.
 def _biggest_jump(data: CategorySpending) -> tuple[str, decimal.Decimal] | None:
     """The category whose latest month is furthest above its earlier average."""
     if len(data.months) < 2:

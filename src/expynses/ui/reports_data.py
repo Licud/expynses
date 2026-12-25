@@ -1,9 +1,6 @@
 """Number crunching for the report pages (Year, Cash flow, Categories).
 
 Everything in here works out totals from the plain search_* services, in Python.
-It lives in the UI for now so the backend stays untouched, but it is business
-logic: each piece marked "SERVICE CANDIDATE" is listed in SERVICE_CANDIDATES.md
-at the repo root, with a note on where it would go.
 """
 
 import calendar

@@ -27,8 +27,6 @@ def _kept(f_income: decimal.Decimal, f_net: decimal.Decimal) -> str:
     return f"{f_net / f_income:.0%}" if f_income else "—"
 
 
-# SERVICE CANDIDATE: running net is a cumulative sum over monthly_figures; trivial,
-# but if a service returns monthly figures it could return this too.
 def _running(figures: list[MonthFigures]) -> list[decimal.Decimal]:
     total = ZERO
     out = []

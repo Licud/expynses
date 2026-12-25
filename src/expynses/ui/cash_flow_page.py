@@ -3,10 +3,13 @@
 import datetime
 import decimal
 
+from functools import partial
+
 import flet as ft
 
 from expynses.ui import theme
 from expynses.ui.charts import Bar, Group, Segment, bar_chart, legend
+from expynses.ui.layout import chart_width, is_narrow, page_frame, stat_row
 from expynses.ui.report_widgets import (
     net_color,
     page_header,
@@ -36,7 +39,7 @@ def _running(figures: list[MonthFigures]) -> list[decimal.Decimal]:
     return out
 
 
-def _stats(figures: list[MonthFigures]) -> ft.Control:
+def _stats(figures: list[MonthFigures], narrow: bool) -> ft.Control:
     started = [f for f in figures if not f.is_future]
     income = sum((f.income for f in figures), ZERO)
     paid = sum((f.paid for f in figures), ZERO)
@@ -50,22 +53,23 @@ def _stats(figures: list[MonthFigures]) -> ft.Control:
     def share(part: decimal.Decimal) -> str:
         return f"{part / outgoing:.0%}" if outgoing else "0%"
 
-    return ft.Row(
+    tile = partial(stat_tile, compact=narrow)
+    return stat_row(
         [
-            stat_tile(ft.Icons.ARROW_DOWNWARD, INCOME_COLOR, "Money in", theme.money(income)),
-            stat_tile(ft.Icons.ARROW_UPWARD, PAID_COLOR, "Money out", theme.money(outgoing),
+            tile(ft.Icons.ARROW_DOWNWARD, INCOME_COLOR, "Money in", theme.money(income)),
+            tile(ft.Icons.ARROW_UPWARD, PAID_COLOR, "Money out", theme.money(outgoing),
                       f"{share(paid)} spending · {share(debits)} debits · {share(card)} card"),
-            stat_tile(ft.Icons.SAVINGS_OUTLINED, net_color(net), "Kept", signed_money(net),
+            tile(ft.Icons.SAVINGS_OUTLINED, net_color(net), "Kept", signed_money(net),
                       f"{_kept(income, net)} of what came in", value_color=net_color(net)),
-            stat_tile(ft.Icons.TRENDING_UP, theme.AMBER, "Months in the green",
-                      f"{in_the_green} of {len(active)}",
-                      "Months where more came in than went out"),
+            tile(ft.Icons.TRENDING_UP, theme.AMBER, "Months in the green",
+                 f"{in_the_green} of {len(active)}",
+                 "Months where more came in than went out"),
         ],
-        spacing=14,
+        narrow,
     )
 
 
-def _flow_chart(figures: list[MonthFigures], this_month: datetime.date) -> ft.Control:
+def _flow_chart(figures: list[MonthFigures], this_month: datetime.date, available: float | None) -> ft.Control:
     groups = []
     for f in figures:
         bars = []
@@ -107,6 +111,7 @@ def _flow_chart(figures: list[MonthFigures], this_month: datetime.date) -> ft.Co
                             (CARD_COLOR, "Card repayments"),
                         ]
                     ),
+                    stacked=available is not None,
                 ),
                 ft.Text(
                     "Outgoing is what left the account: card spending counts when it's repaid. "
@@ -115,7 +120,7 @@ def _flow_chart(figures: list[MonthFigures], this_month: datetime.date) -> ft.Co
                     color=theme.MUTED,
                 ),
                 ft.Container(height=8),
-                bar_chart(groups, height=300, bar_width=22, bar_gap=4),
+                bar_chart(groups, height=300, bar_width=22, bar_gap=4, available=available),
             ],
             spacing=4,
         ),
@@ -123,7 +128,7 @@ def _flow_chart(figures: list[MonthFigures], this_month: datetime.date) -> ft.Co
     )
 
 
-def _running_chart(figures: list[MonthFigures], this_month: datetime.date) -> ft.Control:
+def _running_chart(figures: list[MonthFigures], this_month: datetime.date, available: float | None) -> ft.Control:
     running = _running(figures)
     groups = [
         Group(
@@ -140,7 +145,7 @@ def _running_chart(figures: list[MonthFigures], this_month: datetime.date) -> ft
                 theme.card_title("Kept so far this year"),
                 ft.Text("Each month's net, added up from January.", size=12, color=theme.MUTED),
                 ft.Container(height=8),
-                bar_chart(groups, height=140, bar_width=26),
+                bar_chart(groups, height=140, bar_width=26, available=available),
             ],
             spacing=4,
         ),
@@ -203,20 +208,21 @@ def cash_flow_view(page: ft.Page) -> ft.Control:
     today = datetime.date.today()
     this_month = today.replace(day=1)
     state = {"year": today.year}
+    narrow = is_narrow(page)
 
     title = theme.heading("", size=30)
-    body = ft.Column(spacing=20, expand=True, scroll=ft.ScrollMode.AUTO)
+    stats_box = ft.Container()
+    flow_box = ft.Container()
+    running_box = ft.Container()
+    table_box = ft.Container()
 
     def load():
         figures = year_figures(state["year"])
         title.value = str(state["year"])
-        body.controls = [
-            _stats(figures),
-            _flow_chart(figures, this_month),
-            _running_chart(figures, this_month),
-            _table(figures),
-            ft.Container(height=8),
-        ]
+        stats_box.content = _stats(figures, narrow)
+        flow_box.content = _flow_chart(figures, this_month, chart_width(page))
+        running_box.content = _running_chart(figures, this_month, chart_width(page))
+        table_box.content = _table(figures)
 
     def shift(delta: int):
         state["year"] += delta
@@ -234,5 +240,6 @@ def cash_flow_view(page: ft.Page) -> ft.Control:
         "Income vs outgoing",
         title,
         [period_switcher(lambda: shift(-1), this_year, lambda: shift(1), "This year", unit="year")],
+        narrow,
     )
-    return ft.Column([header, body], spacing=24, expand=True)
+    return page_frame(header, [stats_box, flow_box, running_box, table_box, ft.Container(height=8)], narrow)

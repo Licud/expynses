@@ -25,6 +25,7 @@ from expynses.services.debits import (
 )
 from expynses.ui import theme
 from expynses.ui.debit_page import debit_icon
+from expynses.ui.layout import dialog_style, is_narrow
 
 ZERO = decimal.Decimal(0)
 
@@ -185,7 +186,7 @@ def _tile(
     return theme.hoverable(tile, hover)
 
 
-def _section(title: str, debits: list[MonthDebit], on_toggle, on_override) -> list[ft.Control]:
+def _section(title: str, debits: list[MonthDebit], on_toggle, on_override, narrow: bool) -> list[ft.Control]:
     if not debits:
         return []
     ticked = sum(1 for d in debits if d.applied)
@@ -196,8 +197,12 @@ def _section(title: str, debits: list[MonthDebit], on_toggle, on_override) -> li
         ],
         spacing=8,
     )
+    tiles = [_tile(d, on_toggle, on_override) for d in debits]
+    if narrow:
+        # One tile per line, stretched to the width of the dialog.
+        return [header, ft.Column(tiles, spacing=GAP, horizontal_alignment=ft.CrossAxisAlignment.STRETCH)]
     grid = ft.Row(
-        [_tile(d, on_toggle, on_override) for d in debits],
+        tiles,
         wrap=True,
         spacing=GAP,
         run_spacing=GAP,
@@ -206,12 +211,12 @@ def _section(title: str, debits: list[MonthDebit], on_toggle, on_override) -> li
     return [header, grid]
 
 
-def _section_height(count: int) -> int:
-    rows = math.ceil(count / COLUMNS)
+def _section_height(count: int, columns: int) -> int:
+    rows = math.ceil(count / columns)
     return 28 + rows * TILE_HEIGHT + (rows - 1) * GAP if count else 0
 
 
-def _progress(debits: list[MonthDebit]) -> ft.Control:
+def _progress(debits: list[MonthDebit], narrow: bool) -> ft.Control:
     applied = [d for d in debits if d.applied]
     total = sum((d.amount for d in debits), ZERO)
     done = sum((d.amount for d in applied), ZERO)
@@ -237,13 +242,13 @@ def _progress(debits: list[MonthDebit]) -> ft.Control:
                 [
                     theme.heading(theme.money(done), size=30),
                     ft.Text(f"of {theme.money(total)}", size=14, color=theme.MUTED),
-                    ft.Container(expand=True),
-                    status,
+                    *([] if narrow else [ft.Container(expand=True), status]),
                 ],
                 spacing=8,
                 vertical_alignment=ft.CrossAxisAlignment.BASELINE,
             ),
             theme.bar([(fraction, theme.MAUVE)], height=8),
+            *([status] if narrow else []),
         ],
         spacing=10,
     )
@@ -293,6 +298,10 @@ def set_debit_amount(debit: MonthDebit, month: datetime.date, amount: decimal.De
 def open_month_debits(page: ft.Page, month: datetime.date, on_changed: Callable[[], None]) -> None:
     """Show the debits due in `month`. on_changed runs after every switch, so the
     page behind can refresh its totals."""
+    narrow = is_narrow(page)
+    columns = 1 if narrow else COLUMNS
+    # On a phone, leave room for the dialog's title, progress and buttons.
+    max_height = min(MAX_GRID_HEIGHT, max((page.height or 0) - 340, 160)) if narrow else MAX_GRID_HEIGHT
     body = ft.Column(spacing=18, tight=True, width=GRID_WIDTH)
     apply_all_box = ft.Container()
 
@@ -332,6 +341,7 @@ def open_month_debits(page: ft.Page, month: datetime.date, on_changed: Callable[
             on_changed()
 
         ask = ft.AlertDialog(
+            **dialog_style(page),
             bgcolor=theme.SURFACE,
             shape=ft.RoundedRectangleBorder(radius=16),
             title=ft.Column(
@@ -385,20 +395,20 @@ def open_month_debits(page: ft.Page, month: datetime.date, on_changed: Callable[
 
         monthly = [d for d in debits if d.template.frequency is Frequency.MONTHLY]
         yearly = [d for d in debits if d.template.frequency is Frequency.YEARLY]
-        grid_height = _section_height(len(monthly)) + _section_height(len(yearly)) + (
+        grid_height = _section_height(len(monthly), columns) + _section_height(len(yearly), columns) + (
             GAP if monthly and yearly else 0
         )
 
         body.controls = [
-            _progress(debits),
+            _progress(debits, narrow),
             ft.Column(
                 [
-                    *_section("Monthly", monthly, toggle, ask_override),
-                    *_section("Yearly", yearly, toggle, ask_override),
+                    *_section("Monthly", monthly, toggle, ask_override, narrow),
+                    *_section("Yearly", yearly, toggle, ask_override, narrow),
                 ],
                 spacing=10,
-                scroll=ft.ScrollMode.AUTO if grid_height > MAX_GRID_HEIGHT else None,
-                height=min(grid_height, MAX_GRID_HEIGHT),
+                scroll=ft.ScrollMode.AUTO if grid_height > max_height else None,
+                height=min(grid_height, max_height),
             ),
         ]
         remaining = len(pending(debits))
@@ -420,6 +430,7 @@ def open_month_debits(page: ft.Page, month: datetime.date, on_changed: Callable[
     render()
 
     dialog = ft.AlertDialog(
+        **dialog_style(page),
         bgcolor=theme.SURFACE,
         shape=ft.RoundedRectangleBorder(radius=16),
         title=ft.Row(

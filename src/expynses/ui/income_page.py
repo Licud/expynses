@@ -11,6 +11,7 @@ from expynses.ui import theme
 from expynses.ui.dialogs import confirm_delete, open_add_dialog
 from expynses.ui.forms import income_form
 from expynses.ui.income_list import income_by_month_card
+from expynses.ui.layout import headline_stats, is_narrow, page_frame
 
 ZERO = decimal.Decimal(0)
 AVERAGE_MONTHS = 12
@@ -32,12 +33,8 @@ def _stat(caption: str, value: str, detail: str | None = None) -> ft.Control:
     return ft.Column(lines, spacing=3, expand=True)
 
 
-def _divider() -> ft.Control:
-    return ft.Container(width=1, height=56, bgcolor=theme.BORDER)
-
-
-def _summary(incomes: Sequence[IncomeDto], today: datetime.date) -> ft.Control:
-    """The headline total and a few supporting figures, side by side."""
+def _summary(incomes: Sequence[IncomeDto], today: datetime.date, narrow: bool) -> ft.Control:
+    """The headline total and a few supporting figures, side by side (or stacked)."""
     all_time = sum((i.amount for i in incomes), ZERO)
     this_year = sum((i.amount for i in incomes if i.date.year == today.year), ZERO)
     window_start = _first_of_month_ago(today, AVERAGE_MONTHS)
@@ -51,7 +48,7 @@ def _summary(incomes: Sequence[IncomeDto], today: datetime.date) -> ft.Control:
     )
 
     return ft.Container(
-        padding=ft.Padding.symmetric(horizontal=28, vertical=22),
+        padding=ft.Padding.symmetric(horizontal=20 if narrow else 28, vertical=22),
         border_radius=theme.RADIUS,
         border=ft.Border.all(1, theme.BORDER),
         gradient=ft.LinearGradient(
@@ -60,28 +57,25 @@ def _summary(incomes: Sequence[IncomeDto], today: datetime.date) -> ft.Control:
             colors=[theme.tinted(theme.GREEN, 0.06), theme.SURFACE, theme.SURFACE],
             stops=[0.0, 0.4, 1.0],
         ),
-        content=ft.Row(
+        content=headline_stats(
+            headline,
             [
-                headline,
-                _divider(),
                 _stat(f"{today.year} so far", theme.money(this_year)),
-                _divider(),
                 _stat("Monthly avg", theme.money(recent / AVERAGE_MONTHS), "last 12 months"),
-                _divider(),
                 _stat(
                     "Last payment",
                     theme.money(latest.amount) if latest else "—",
                     f"{latest.source} · {latest.date.strftime('%d %b %Y')}" if latest else None,
                 ),
             ],
-            spacing=28,
-            vertical_alignment=ft.CrossAxisAlignment.CENTER,
+            narrow,
         ),
     )
 
 
 def income_view(page: ft.Page) -> ft.Control:
     """The 'Income' page: headline totals and every recorded income grouped by month."""
+    narrow = is_narrow(page)
     summary_box = ft.Container()
     list_box = ft.Container()
 
@@ -99,7 +93,7 @@ def income_view(page: ft.Page) -> ft.Control:
 
     def load():
         incomes = list(search_incomes(IncomeFilterDto()))
-        summary_box.content = _summary(incomes, datetime.date.today())
+        summary_box.content = _summary(incomes, datetime.date.today(), narrow)
         list_box.content = income_by_month_card(incomes, on_delete=ask_delete)
 
     def refresh():
@@ -121,11 +115,4 @@ def income_view(page: ft.Page) -> ft.Control:
         ],
         vertical_alignment=ft.CrossAxisAlignment.END,
     )
-    return ft.Column(
-        [
-            header,
-            ft.Column([summary_box, list_box], spacing=20, scroll=ft.ScrollMode.AUTO, expand=True),
-        ],
-        spacing=24,
-        expand=True,
-    )
+    return page_frame(header, [summary_box, list_box], narrow)

@@ -77,6 +77,44 @@ def _transaction_row(
     )
 
 
+def _narrow_transaction_row(
+    expense: ExpenseDto,
+    on_edit: Callable[[ExpenseDto], None],
+    on_delete: Callable[[ExpenseDto], None],
+) -> ft.Control:
+    """The phone version: tap the row to edit, and how it was paid sits under the price."""
+    name = expense.expense_type.name
+
+    def line(text: str, size: int, color: str) -> ft.Text:
+        return ft.Text(text, size=size, color=color, max_lines=1, overflow=ft.TextOverflow.ELLIPSIS)
+
+    lines: list[ft.Control] = [line(name, 14, theme.TEXT)]
+    if expense.notes:
+        lines.append(line(expense.notes, 12, theme.MUTED))
+    return ft.Container(
+        padding=ft.Padding.only(left=8, top=8, bottom=8),
+        border_radius=theme.RADIUS_SM,
+        on_click=lambda _: on_edit(expense),
+        content=ft.Row(
+            [
+                theme.icon_tile(icon_for_type(name), theme.ACCENT_TEXT),
+                ft.Column(lines, spacing=0, expand=True),
+                ft.Column(
+                    [
+                        ft.Text(theme.money(expense.price), size=14, weight=ft.FontWeight.W_600, color=theme.TEXT),
+                        _payment_tag(expense.is_credit),
+                    ],
+                    spacing=0,
+                    horizontal_alignment=ft.CrossAxisAlignment.END,
+                ),
+                theme.icon_button(ft.Icons.DELETE_OUTLINE, "Delete", lambda: on_delete(expense), size=36),
+            ],
+            spacing=10,
+            vertical_alignment=ft.CrossAxisAlignment.CENTER,
+        ),
+    )
+
+
 def _day_header(expenses: list[ExpenseDto]) -> ft.Control:
     day = expenses[0].date
     total = sum((e.price for e in expenses), ZERO)
@@ -98,10 +136,13 @@ def transactions_card(
     on_delete: Callable[[ExpenseDto], None],
     newest_first: bool = True,
     on_toggle_sort: Callable[[], None] | None = None,
+    narrow: bool = False,
 ) -> ft.Control:
     """Every expense, grouped under a header for each day, each with edit and
     delete buttons. Days run newest first unless newest_first is off; when
-    on_toggle_sort is given, a button in the title flips the order."""
+    on_toggle_sort is given, a button in the title flips the order. The card
+    scrolls by itself, except on a narrow screen, where the whole page does."""
+    build_row = _narrow_transaction_row if narrow else _transaction_row
     total = sum((e.price for e in expenses), ZERO)
     title_extras: list[ft.Control] = [
         theme.badge(str(len(expenses))),
@@ -116,7 +157,7 @@ def transactions_card(
                 size=28,
             )
         )
-    title = theme.card_title("Transactions", ft.Row(title_extras, spacing=10))
+    title = theme.card_title("Transactions", ft.Row(title_extras, spacing=10, tight=True))
 
     if not expenses:
         body: ft.Control = ft.Container(
@@ -137,18 +178,18 @@ def transactions_card(
         for _, group in groupby(ordered, key=lambda e: e.date):
             day = list(group)
             rows.append(_day_header(day))
-            rows += [_transaction_row(e, on_edit, on_delete) for e in day]
+            rows += [build_row(e, on_edit, on_delete) for e in day]
         body = ft.Column(rows, spacing=0)
 
     return theme.card(
         ft.Column(
             [ft.Container(title, padding=ft.Padding.symmetric(horizontal=12)), body],
             spacing=4,
-            scroll=ft.ScrollMode.AUTO,
-            expand=True,
+            scroll=None if narrow else ft.ScrollMode.AUTO,
+            expand=not narrow,
         ),
         padding=ft.Padding.only(left=8, right=8, top=18, bottom=10),
-        expand=True,
+        expand=not narrow,
     )
 
 

@@ -132,11 +132,14 @@ def card(content: ft.Control, padding: ft.PaddingValue = 20, **kwargs) -> ft.Con
     )
 
 
-def card_title(text: str, trailing: ft.Control | None = None) -> ft.Control:
-    """A card's heading line, with an optional control on the right."""
+def card_title(text: str, trailing: ft.Control | None = None, stacked: bool = False) -> ft.Control:
+    """A card's heading line, with an optional control on the right, or
+    underneath when stacked (for wide controls on narrow screens)."""
     controls: list[ft.Control] = [
         ft.Text(text, size=15, weight=ft.FontWeight.W_600, color=TEXT)
     ]
+    if trailing is not None and stacked:
+        return ft.Column([*controls, trailing], spacing=8)
     if trailing is not None:
         controls += [ft.Container(expand=True), trailing]
     return ft.Row(controls, vertical_alignment=ft.CrossAxisAlignment.CENTER)

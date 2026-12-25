@@ -28,6 +28,8 @@ def _row(payment: CreditPaymentDto, on_delete: Callable[[CreditPaymentDto], None
                             *tags,
                         ],
                         spacing=8,
+                        run_spacing=2,
+                        wrap=True,  # the badge drops below the date when space is short
                         expand=True,
                     ),
                     ft.Text(

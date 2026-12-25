@@ -23,6 +23,7 @@ from expynses.ui.dialogs import confirm_delete, open_add_dialog
 from expynses.ui.expense_list import category_card, transactions_card
 from expynses.ui.forms import credit_payment_form, expense_form, income_form
 from expynses.ui.income_list import income_card
+from expynses.ui.layout import is_narrow, page_frame
 from expynses.ui.month_picker import open_month_picker
 from expynses.ui.reports_data import NoSpendDays, left_to_spend, no_spend_days
 
@@ -78,6 +79,7 @@ def _hero(
     daily: decimal.Decimal,
     no_spend: NoSpendDays,
     is_current_month: bool,
+    narrow: bool,
 ) -> ft.Control:
     """The month at a glance: what's left, a spend bar and the key numbers."""
     income = sum((i.amount for i in incomes), ZERO)
@@ -132,7 +134,7 @@ def _hero(
     summary = ft.Column(
         [
             theme.label("Left to spend"),
-            theme.heading(theme.money(left), size=46, color=theme.TEXT if left >= 0 else theme.RED),
+            theme.heading(theme.money(left), size=38 if narrow else 46, color=theme.TEXT if left >= 0 else theme.RED),
             ft.Text(caption, size=13, color=theme.MUTED),
             ft.Container(height=10),
             theme.bar(parts, height=8),
@@ -142,11 +144,11 @@ def _hero(
             ft.Row(card_legend, spacing=20, wrap=True),
         ],
         spacing=6,
-        expand=True,
+        expand=not narrow,
     )
 
     side = ft.Container(
-        width=RAIL_WIDTH - 40,
+        width=None if narrow else RAIL_WIDTH - 40,
         content=ft.Column(
             [
                 _side_stat(ft.Icons.ARROW_DOWNWARD, theme.GREEN, "Income", theme.money(income)),
@@ -161,8 +163,21 @@ def _hero(
         ),
     )
 
+    if narrow:
+        content: ft.Control = ft.Column([summary, ft.Divider(height=8, color=theme.BORDER), side], spacing=14)
+    else:
+        content = ft.Row(
+            [
+                summary,
+                ft.Container(width=1, height=120, bgcolor=theme.BORDER),
+                side,
+            ],
+            spacing=32,
+            vertical_alignment=ft.CrossAxisAlignment.CENTER,
+        )
+
     return ft.Container(
-        padding=ft.Padding.symmetric(horizontal=28, vertical=24),
+        padding=ft.Padding.symmetric(horizontal=20 if narrow else 28, vertical=24),
         border_radius=theme.RADIUS,
         border=ft.Border.all(1, theme.BORDER),
         gradient=ft.LinearGradient(
@@ -171,15 +186,7 @@ def _hero(
             colors=[theme.tinted(theme.ACCENT, 0.16), theme.SURFACE, theme.SURFACE],
             stops=[0.0, 0.55, 1.0],
         ),
-        content=ft.Row(
-            [
-                summary,
-                ft.Container(width=1, height=120, bgcolor=theme.BORDER),
-                side,
-            ],
-            spacing=32,
-            vertical_alignment=ft.CrossAxisAlignment.CENTER,
-        ),
+        content=content,
     )
 
 
@@ -193,6 +200,7 @@ def monthly_view(page: ft.Page) -> ft.Control:
     # Transactions run newest day first by default; the card's sort button flips it.
     sort = {"newest_first": True}
 
+    narrow = is_narrow(page)
     month_title = theme.heading("", size=30)
 
     def date_range() -> tuple[datetime.date, datetime.date]:
@@ -210,7 +218,7 @@ def monthly_view(page: ft.Page) -> ft.Control:
         return sum((e.price for e in expenses), ZERO) / end.day
 
     hero_box = ft.Container()
-    transactions_box = ft.Container(expand=True)
+    transactions_box = ft.Container(expand=not narrow)
     categories_box = ft.Container()
     incomes_box = ft.Container()
     payments_box = ft.Container()
@@ -278,7 +286,7 @@ def monthly_view(page: ft.Page) -> ft.Control:
         no_spend = no_spend_days(expenses, start, min(end, today))
         hero_box.content = _hero(
             expenses, incomes, payments, credit_balance(to_date=end), carried_over, debits, daily_average(expenses),
-            no_spend, start == this_month,
+            no_spend, start == this_month, narrow,
         )
         this_months_debits = month_debits(start)
         # The pill on the Debits button counts what still needs ticking off.
@@ -297,6 +305,7 @@ def monthly_view(page: ft.Page) -> ft.Control:
             on_delete=ask_delete_expense,
             newest_first=sort["newest_first"],
             on_toggle_sort=toggle_sort,
+            narrow=narrow,
         )
         categories_box.content = category_card(expenses)
         incomes_box.content = income_card(
@@ -366,28 +375,52 @@ def monthly_view(page: ft.Page) -> ft.Control:
         ),
     )
 
+    title = ft.Column([theme.label("Monthly overview"), month_title], spacing=2)
+    repayment_button = theme.action_button(
+        "Repayment",
+        ft.Icons.CREDIT_CARD,
+        lambda: add_dialog("Add credit repayment", credit_payment_form),
+        primary=False,
+        accent=theme.AMBER,
+    )
+    income_button = theme.action_button(
+        "Income",
+        ft.Icons.ADD,
+        lambda: add_dialog("Add income", income_form),
+        primary=False,
+        accent=theme.GREEN,
+    )
+    expense_button = theme.action_button(
+        "Expense", ft.Icons.ADD, lambda: add_dialog("Add expense", expense_form)
+    )
+
+    if narrow:
+        # Adding an expense is the main job on a phone, so it sits by the month switcher.
+        header = ft.Column(
+            [
+                title,
+                ft.Row([month_switcher, expense_button], alignment=ft.MainAxisAlignment.SPACE_BETWEEN),
+                ft.Row([debits_button_box, repayment_button, income_button], spacing=8, run_spacing=8, wrap=True),
+            ],
+            spacing=12,
+        )
+        # The transactions can run long, so they come last.
+        return page_frame(
+            header,
+            [hero_box, categories_box, incomes_box, payments_box, debits_box, transactions_box],
+            narrow,
+        )
+
     header = ft.Row(
         [
-            ft.Column([theme.label("Monthly overview"), month_title], spacing=2),
+            title,
             ft.Container(expand=True),
             month_switcher,
             ft.Container(width=4),
             debits_button_box,
-            theme.action_button(
-                "Repayment",
-                ft.Icons.CREDIT_CARD,
-                lambda: add_dialog("Add credit repayment", credit_payment_form),
-                primary=False,
-                accent=theme.AMBER,
-            ),
-            theme.action_button(
-                "Income",
-                ft.Icons.ADD,
-                lambda: add_dialog("Add income", income_form),
-                primary=False,
-                accent=theme.GREEN,
-            ),
-            theme.action_button("Expense", ft.Icons.ADD, lambda: add_dialog("Add expense", expense_form)),
+            repayment_button,
+            income_button,
+            expense_button,
         ],
         spacing=8,
         vertical_alignment=ft.CrossAxisAlignment.END,

@@ -21,6 +21,7 @@ from expynses.ui.forecasts_data import (
     parse_money,
 )
 from expynses.ui.charts import Bar, Group, bar_chart, legend
+from expynses.ui.layout import chart_width, is_narrow, page_frame
 from expynses.ui.report_widgets import page_header, signed_money
 from expynses.ui.reports_data import ZERO
 
@@ -68,6 +69,7 @@ def _outlook_chart(
     forecast: list[ForecastMonth],
     inputs: ForecastInputs,
     income: decimal.Decimal,
+    available: float | None,
 ) -> ft.Control:
     this_month = inputs.today.replace(day=1)
     out = first_below_zero(forecast)
@@ -93,12 +95,13 @@ def _outlook_chart(
                 theme.card_title(
                     f"Outlook for {inputs.today.year}",
                     legend([(ACCOUNT_COLOR, "Account"), (DEBT_COLOR, "Card owed"), (OUTGOING_COLOR, "Outgoing")]),
+                    stacked=available is not None,
                 ),
                 ft.Text(_assumptions(income), size=12, color=theme.MUTED),
                 ft.Container(height=8),
                 _summary(inputs.start, forecast, inputs.today.year),
                 ft.Container(height=8),
-                bar_chart(groups, height=320, bar_width=16),
+                bar_chart(groups, height=320, bar_width=16, available=available),
             ],
             spacing=4,
         ),
@@ -158,22 +161,23 @@ def _after_result(start: decimal.Decimal, forecast: list[ForecastMonth], months:
 CARD_HEIGHT = 262  # both cards share it, so they line up whatever their results say
 
 
-def _forecast_card(title: str, subtitle: str, field: ft.Control, result_box: ft.Control) -> ft.Control:
+def _forecast_card(title: str, subtitle: str, field: ft.Control, result_box: ft.Control, narrow: bool) -> ft.Control:
     return theme.card(
         ft.Column(
             [
                 theme.card_title(title),
                 ft.Text(subtitle, size=12, color=theme.MUTED),
                 ft.Container(height=4),
-                field,
+                # Stacked cards have no fixed height for the field to stretch into.
+                ft.Row([field]) if narrow else field,
                 ft.Container(height=6),
                 result_box,
             ],
             spacing=6,
         ),
         padding=20,
-        expand=1,
-        height=CARD_HEIGHT,
+        expand=None if narrow else 1,
+        height=None if narrow else CARD_HEIGHT,
     )
 
 
@@ -211,6 +215,7 @@ def _read_income(field: ft.TextField) -> decimal.Decimal | None:
 
 def forecasts_view(page: ft.Page) -> ft.Control:
     inputs = load_inputs()
+    narrow = is_narrow(page)
     income = {"value": ZERO}  # one income for the whole page
 
     chart_box = ft.Container()
@@ -240,7 +245,8 @@ def forecasts_view(page: ft.Page) -> ft.Control:
     def draw_chart():
         f = forecast_for(inputs, income["value"])
         chart_box.content = _outlook_chart(
-            build_outlook(inputs.today.year, inputs.figures, f, inputs.today), f, inputs, income["value"]
+            build_outlook(inputs.today.year, inputs.figures, f, inputs.today), f, inputs, income["value"],
+            chart_width(page),
         )
 
     def draw_target():
@@ -277,24 +283,11 @@ def forecasts_view(page: ft.Page) -> ft.Control:
     draw_after()
 
     header = page_header("Looking ahead", theme.heading("Forecasts", size=30), [])
-    cards = ft.Row(
-        [
-            _forecast_card("Reach a target", "How long until Left to spend gets to an amount.", target_field, target_box),
-            _forecast_card("Where will I be", "Left to spend after a number of months.", months_field, after_box),
-        ],
-        spacing=14,
-        vertical_alignment=ft.CrossAxisAlignment.START,
-    )
-    return ft.Column(
-        [
-            header,
-            ft.Column(
-                [_income_card(income_field), chart_box, cards, ft.Container(height=8)],
-                spacing=20,
-                expand=True,
-                scroll=ft.ScrollMode.AUTO,
-            ),
-        ],
-        spacing=24,
-        expand=True,
-    )
+    cards = [
+        _forecast_card("Reach a target", "How long until Left to spend gets to an amount.", target_field, target_box,
+                       narrow),
+        _forecast_card("Where will I be", "Left to spend after a number of months.", months_field, after_box, narrow),
+    ]
+    if not narrow:
+        cards = [ft.Row(cards, spacing=14, vertical_alignment=ft.CrossAxisAlignment.START)]
+    return page_frame(header, [_income_card(income_field), chart_box, *cards, ft.Container(height=8)], narrow)

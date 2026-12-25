@@ -6,6 +6,7 @@ from collections.abc import Callable
 import flet as ft
 
 from expynses.ui import theme
+from expynses.ui.layout import dialog_style
 
 
 def open_month_picker(
@@ -62,6 +63,7 @@ def open_month_picker(
 
     build_grid()
     dialog = ft.AlertDialog(
+        **dialog_style(page),
         bgcolor=theme.SURFACE,
         shape=ft.RoundedRectangleBorder(radius=16),
         content=ft.Column(

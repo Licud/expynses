@@ -5,6 +5,7 @@ from collections.abc import Callable
 import flet as ft
 
 from expynses.ui import theme
+from expynses.ui.layout import dialog_style, is_narrow
 
 
 def open_add_dialog(
@@ -21,6 +22,13 @@ def open_add_dialog(
     handler comes back when the dialog closes."""
     previous_key_handler = page.on_keyboard_event
 
+    form = build_form(page, on_saved=lambda add_another: saved(add_another), default_date=default_date)
+    if is_narrow(page) and isinstance(form, ft.Column):
+        # A phone's keyboard covers half the screen, so the form has to scroll. The
+        # empty first item leaves room for the top field's floating label.
+        form.scroll = ft.ScrollMode.AUTO
+        form.controls.insert(0, ft.Container(height=0))
+
     def restore_keys():
         page.on_keyboard_event = previous_key_handler
 
@@ -35,6 +43,7 @@ def open_add_dialog(
         on_saved()
 
     dialog = ft.AlertDialog(
+        **dialog_style(page),
         bgcolor=theme.SURFACE,
         shape=ft.RoundedRectangleBorder(radius=16),
         title=ft.Row(
@@ -49,7 +58,7 @@ def open_add_dialog(
             ],
             alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
         ),
-        content=build_form(page, on_saved=saved, default_date=default_date),
+        content=form,
         on_dismiss=lambda: restore_keys(),
     )
     page.show_dialog(dialog)
@@ -97,6 +106,7 @@ def confirm_delete(
         )
 
     dialog = ft.AlertDialog(
+        **dialog_style(page),
         bgcolor=theme.SURFACE,
         shape=ft.RoundedRectangleBorder(radius=16),
         title=theme.heading(title, size=21),

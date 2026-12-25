@@ -18,6 +18,11 @@ from expynses.ui import theme
 AXIS_WIDTH = 58
 COLUMN_GAP = 4  # space between groups; the line chart relies on it to line up
 
+# On a narrow screen a chart keeps a readable width per group and scrolls sideways.
+MIN_GROUP_WIDTH = 44
+MIN_FOOTER_WIDTH = 68  # when there is a money figure under each group
+NARROW_HEIGHT = 240
+
 
 @dataclass(frozen=True)
 class Segment:
@@ -145,9 +150,55 @@ def _footers(groups: Sequence[Group]) -> ft.Control:
     )
 
 
-def _frame(axis_labels: list[ft.Control], plot: ft.Control, groups: Sequence[Group], height: int) -> ft.Control:
+def _plot_width(groups: Sequence[Group], available: float | None, group_width: float = 0) -> float | None:
+    """How wide to draw the plot: None fills the card; on a narrow screen it is the
+    room there is, or more when the groups need it."""
+    if available is None:
+        return None
+    smallest = MIN_FOOTER_WIDTH if any(g.footer is not None for g in groups) else MIN_GROUP_WIDTH
+    needed = (max(smallest, group_width) + COLUMN_GAP) * len(groups) - COLUMN_GAP
+    return max(needed, available - AXIS_WIDTH)
+
+
+def _swipeable(plot: ft.Stack, groups: Sequence[Group], width: float, visible: float) -> ft.Control:
+    """The plot and its labels in a strip that scrolls sideways, starting with the
+    highlighted group (the current month) at the right-hand edge."""
+    strip = ft.Row(
+        [ft.Column([plot, _footers(groups)], spacing=8, width=width)],
+        spacing=0,
+        expand=True,
+        scroll=ft.ScrollMode.AUTO,
+    )
+    current = next((i for i, g in enumerate(groups) if g.highlighted), None)
+    if current is not None and width > visible:
+        right_edge = (current + 1) * (width + COLUMN_GAP) / len(groups)
+        offset = min(max(right_edge - visible, 0), width - visible)
+
+        async def show_current():
+            await strip.scroll_to(offset=offset, duration=0)
+
+        # An empty canvas reports when it has been laid out, which is the first
+        # moment the strip can be scrolled.
+        plot.controls.insert(0, cv.Canvas(left=0, right=0, top=0, bottom=0, on_resize=show_current))
+    return strip
+
+
+def _frame(
+    axis_labels: list[ft.Control],
+    plot: ft.Stack,
+    groups: Sequence[Group],
+    height: int,
+    available: float | None = None,
+) -> ft.Control:
     """Axis on the left, plot on the right, group labels underneath."""
     axis = ft.Stack(axis_labels, width=AXIS_WIDTH, height=height, clip_behavior=ft.ClipBehavior.NONE)
+    if available is not None:
+        # The axis stays put while the plot scrolls under a finger.
+        return ft.Row(
+            [axis, _swipeable(plot, groups, plot.width, available - AXIS_WIDTH)],
+            spacing=0,
+            vertical_alignment=ft.CrossAxisAlignment.START,
+        )
     return ft.Column(
         [
             ft.Row([axis, plot], spacing=0, vertical_alignment=ft.CrossAxisAlignment.START),
@@ -238,8 +289,19 @@ def bar_chart(
     height: int = 280,
     bar_width: float = 14,
     bar_gap: float = 3,
+    available: float | None = None,
 ) -> ft.Control:
-    """Draw the groups as bars over a light grid, with money on the left axis."""
+    """Draw the groups as bars over a light grid, with money on the left axis.
+
+    `available` is the width to fit on a narrow screen (see layout.chart_width);
+    without it the chart fills its card."""
+    group_width = 0.0
+    if available is not None:
+        height = min(height, NARROW_HEIGHT)
+        most_bars = max((len(g.bars) for g in groups), default=0) or 1
+        bar_width = min(bar_width, max(8, 24 / most_bars + 2))
+        group_width = most_bars * (bar_width + bar_gap) + 10
+    plot_width = _plot_width(groups, available, group_width)
     highest = max((float(b.total) for g in groups for b in g.bars), default=0.0)
     lowest = min((float(b.total) for g in groups for b in g.bars), default=0.0)
     scale, zero_y, grid, labels = _axis(lowest, highest, height)
@@ -260,9 +322,10 @@ def bar_chart(
     plot = ft.Stack(
         [_fill(_highlight_row(groups, height)), *grid, _fill(ft.Row(columns, spacing=COLUMN_GAP))],
         height=height,
-        expand=True,
+        width=plot_width,
+        expand=plot_width is None,
     )
-    return _frame(labels, plot, groups, height)
+    return _frame(labels, plot, groups, height, available)
 
 
 # --- Lines ---
@@ -330,12 +393,16 @@ def line_chart(
     lines: Sequence[Line],
     height: int = 280,
     focus: str | None = None,
+    available: float | None = None,
 ) -> ft.Control:
     """One line per series across the groups, drawn on a canvas.
 
     `focus` names a line to bring forward; the others fade back. Hovering a
-    group shows every line's value there.
+    group shows every line's value there. `available` works as in bar_chart.
     """
+    if available is not None:
+        height = min(height, NARROW_HEIGHT)
+    plot_width = _plot_width(groups, available)
     values = [float(v) for line in lines for v in line.values if v is not None]
     scale, zero_y, grid, labels = _axis(min(values, default=0.0), max(values, default=0.0), height)
 
@@ -360,9 +427,10 @@ def line_chart(
     plot = ft.Stack(
         [_fill(_highlight_row(groups, height)), *grid, canvas, _fill(hover_columns)],
         height=height,
-        expand=True,
+        width=plot_width,
+        expand=plot_width is None,
     )
-    return _frame(labels, plot, groups, height)
+    return _frame(labels, plot, groups, height, available)
 
 
 def sparkline(values: Sequence[decimal.Decimal], color: str, width: float = 96, height: float = 26) -> ft.Control:

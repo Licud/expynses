@@ -2,6 +2,8 @@
 
 import datetime
 
+from functools import partial
+
 import flet as ft
 
 from expynses.contracts.expenses import ExpenseDto
@@ -9,6 +11,7 @@ from expynses.services.expenses import top_expenses
 from expynses.ui import theme
 from expynses.ui.charts import Bar, Group, bar_chart, legend
 from expynses.ui.expense_type_icons import icon_for_type
+from expynses.ui.layout import chart_width, is_narrow, page_frame, stat_row
 from expynses.ui.report_widgets import (
     empty_state,
     net_color,
@@ -24,7 +27,7 @@ DEBT_COLOR = theme.AMBER
 OUTGOING_COLOR = theme.ACCENT
 
 
-def _stats(figures: list[MonthFigures]) -> ft.Control:
+def _stats(figures: list[MonthFigures], narrow: bool) -> ft.Control:
     started = [f for f in figures if not f.is_future]
     active = [f for f in started if f.has_activity]
     income = sum((f.income for f in figures), ZERO)
@@ -39,24 +42,26 @@ def _stats(figures: list[MonthFigures]) -> ft.Control:
         net_note = f"Best {best.start:%b} {signed_money(best.net)} · worst {worst.start:%b} {signed_money(worst.net)}"
 
     as_of = f"End of {latest.start:%B}" if latest else "No months yet"
-    return ft.Row(
+    tile = partial(stat_tile, compact=narrow)
+    return stat_row(
         [
-            stat_tile(ft.Icons.ARROW_DOWNWARD, theme.GREEN, "Income", theme.money(income),
+            tile(ft.Icons.ARROW_DOWNWARD, theme.GREEN, "Income", theme.money(income),
                       f"{theme.money(income / len(active)) if active else '£0.00'} a month on average"),
-            stat_tile(ft.Icons.ARROW_UPWARD, OUTGOING_COLOR, "Outgoing", theme.money(outgoing),
+            tile(ft.Icons.ARROW_UPWARD, OUTGOING_COLOR, "Outgoing", theme.money(outgoing),
                       f"{theme.money(outgoing / len(active)) if active else '£0.00'} a month on average"),
-            stat_tile(ft.Icons.SAVINGS_OUTLINED, net_color(net), "Net", signed_money(net), net_note,
-                      value_color=net_color(net)),
-            stat_tile(ft.Icons.ACCOUNT_BALANCE_OUTLINED, ACCOUNT_COLOR, "Account",
-                      theme.money(latest.balance) if latest and latest.balance is not None else "—", as_of),
-            stat_tile(ft.Icons.CREDIT_CARD, DEBT_COLOR, "Card owed",
-                      theme.money(latest.card_owed) if latest and latest.card_owed is not None else "—", as_of),
+            tile(ft.Icons.SAVINGS_OUTLINED, net_color(net), "Net", signed_money(net), net_note,
+                 value_color=net_color(net)),
+            tile(ft.Icons.ACCOUNT_BALANCE_OUTLINED, ACCOUNT_COLOR, "Account",
+                 theme.money(latest.balance) if latest and latest.balance is not None else "—", as_of),
+            tile(ft.Icons.CREDIT_CARD, DEBT_COLOR, "Card owed",
+                 theme.money(latest.card_owed) if latest and latest.card_owed is not None else "—", as_of),
         ],
-        spacing=14,
+        narrow,
     )
 
 
-def _chart(figures: list[MonthFigures], this_month: datetime.date) -> ft.Control:
+def _chart(figures: list[MonthFigures], this_month: datetime.date, available: float | None) -> ft.Control:
+    narrow = available is not None
     groups = []
     for f in figures:
         bars = []
@@ -81,10 +86,15 @@ def _chart(figures: list[MonthFigures], this_month: datetime.date) -> ft.Control
                 theme.card_title(
                     "Account, card debt & outgoing",
                     legend([(ACCOUNT_COLOR, "Account"), (DEBT_COLOR, "Card owed"), (OUTGOING_COLOR, "Outgoing")]),
+                    stacked=narrow,
                 ),
-                ft.Text("End-of-month balances. Hover a bar for the exact amount.", size=12, color=theme.MUTED),
+                ft.Text(
+                    f"End-of-month balances. {'Press and hold' if narrow else 'Hover'} a bar for the exact amount.",
+                    size=12,
+                    color=theme.MUTED,
+                ),
                 ft.Container(height=8),
-                bar_chart(groups, height=300, bar_width=16),
+                bar_chart(groups, height=300, bar_width=16, available=available),
             ],
             spacing=4,
         ),
@@ -140,7 +150,7 @@ def _month_tile(f: MonthFigures, this_month: datetime.date) -> ft.Control:
     )
 
 
-def _biggest_card(purchases: list[ExpenseDto]) -> ft.Control:
+def _biggest_card(purchases: list[ExpenseDto], narrow: bool) -> ft.Control:
     """The year's most expensive single purchases, biggest first."""
     if not purchases:
         body: list[ft.Control] = [empty_state(ft.Icons.RECEIPT_LONG, "No purchases this year")]
@@ -155,7 +165,8 @@ def _biggest_card(purchases: list[ExpenseDto]) -> ft.Control:
             body.append(
                 ft.Row(
                     [
-                        ft.Text(str(rank), size=12, color=theme.MUTED, width=20),
+                        # No room for the rank on a phone; the order shows it anyway.
+                        *([] if narrow else [ft.Text(str(rank), size=12, color=theme.MUTED, width=20)]),
                         theme.icon_tile(icon_for_type(e.expense_type.name), theme.ACCENT_TEXT, size=30),
                         ft.Column(
                             [
@@ -168,7 +179,7 @@ def _biggest_card(purchases: list[ExpenseDto]) -> ft.Control:
                         ),
                         *right,
                     ],
-                    spacing=12,
+                    spacing=8 if narrow else 12,
                     vertical_alignment=ft.CrossAxisAlignment.CENTER,
                 )
             )
@@ -190,6 +201,7 @@ def year_view(page: ft.Page) -> ft.Control:
     today = datetime.date.today()
     this_month = today.replace(day=1)
     state = {"year": today.year}
+    narrow = is_narrow(page)
 
     title = theme.heading("", size=30)
     stats_box = ft.Container()
@@ -200,11 +212,12 @@ def year_view(page: ft.Page) -> ft.Control:
     def load():
         figures = year_figures(state["year"])
         title.value = str(state["year"])
-        stats_box.content = _stats(figures)
-        chart_box.content = _chart(figures, this_month)
+        stats_box.content = _stats(figures, narrow)
+        chart_box.content = _chart(figures, this_month, chart_width(page))
         tiles.controls = [_month_tile(f, this_month) for f in figures]
         biggest_box.content = _biggest_card(
-            list(top_expenses(datetime.date(state["year"], 1, 1), datetime.date(state["year"], 12, 31)))
+            list(top_expenses(datetime.date(state["year"], 1, 1), datetime.date(state["year"], 12, 31))),
+            narrow,
         )
 
     def shift(delta: int):
@@ -223,17 +236,10 @@ def year_view(page: ft.Page) -> ft.Control:
         "Year overview",
         title,
         [period_switcher(lambda: shift(-1), this_year, lambda: shift(1), "This year", unit="year")],
+        narrow,
     )
-    return ft.Column(
-        [
-            header,
-            ft.Column(
-                [stats_box, chart_box, theme.label("Month by month"), tiles, biggest_box, ft.Container(height=8)],
-                spacing=20,
-                expand=True,
-                scroll=ft.ScrollMode.AUTO,
-            ),
-        ],
-        spacing=24,
-        expand=True,
+    return page_frame(
+        header,
+        [stats_box, chart_box, theme.label("Month by month"), tiles, biggest_box, ft.Container(height=8)],
+        narrow,
     )

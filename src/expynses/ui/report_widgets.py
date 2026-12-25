@@ -79,7 +79,19 @@ def segmented(options: list[str], selected: str, on_select: Callable[[str], None
     )
 
 
-def page_header(caption: str, title: ft.Control, controls: list[ft.Control]) -> ft.Control:
+def page_header(
+    caption: str, title: ft.Control, controls: list[ft.Control], narrow: bool = False
+) -> ft.Control:
+    if narrow:
+        # Controls sit beside the title if they fit, and drop below it if not.
+        return ft.Row(
+            [ft.Column([theme.label(caption), title], spacing=2), *controls],
+            wrap=True,
+            spacing=8,
+            run_spacing=12,
+            alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+            vertical_alignment=ft.CrossAxisAlignment.END,
+        )
     return ft.Row(
         [
             ft.Column([theme.label(caption), title], spacing=2),
@@ -98,8 +110,15 @@ def stat_tile(
     value: str,
     note: str | None = None,
     value_color: str = theme.TEXT,
+    compact: bool = False,
 ) -> ft.Control:
-    """A headline number on its own small card."""
+    """A headline number on its own small card. The compact one, for narrow
+    screens, drops the icon and lets the note wrap."""
+    if compact:
+        lines: list[ft.Control] = [theme.label(caption), theme.heading(value, size=20, color=value_color)]
+        if note:
+            lines.append(ft.Text(note, size=12, color=theme.MUTED))
+        return theme.card(ft.Column(lines, spacing=6), padding=14, expand=1)
     return theme.card(
         ft.Column(
             [

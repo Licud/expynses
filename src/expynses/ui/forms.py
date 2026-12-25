@@ -46,7 +46,7 @@ def show_toast(page: ft.Page, message: str) -> None:
             ft.Row(
                 [
                     ft.Icon(ft.Icons.CHECK_CIRCLE, color=theme.GREEN, size=20),
-                    ft.Text(message, color=theme.TEXT),
+                    ft.Text(message, color=theme.TEXT, expand=True),
                 ],
                 spacing=10,
             ),

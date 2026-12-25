@@ -4,6 +4,7 @@ import datetime
 import decimal
 
 from collections.abc import Callable
+from functools import partial
 
 import flet as ft
 
@@ -12,6 +13,7 @@ from expynses.services.expenses import repeat_purchases
 from expynses.ui import theme
 from expynses.ui.charts import Bar, Group, Line, Segment, bar_chart, category_color, legend, line_chart, sparkline
 from expynses.ui.expense_type_icons import icon_for_type
+from expynses.ui.layout import chart_width, is_narrow, page_frame, stat_row
 from expynses.ui.report_widgets import empty_state, page_header, period_switcher, segmented, stat_tile
 from expynses.ui.reports_data import (
     ZERO,
@@ -51,20 +53,21 @@ def _biggest_jump(data: CategorySpending) -> tuple[str, decimal.Decimal] | None:
     return best
 
 
-def _stats(data: CategorySpending) -> ft.Control:
+def _stats(data: CategorySpending, narrow: bool) -> ft.Control:
     count = len(data.months)
     top = data.categories[0] if data.categories else None
     jump = _biggest_jump(data)
     last = data.months[-1]
     spending_months = sum(1 for m in data.months if data.month_total(m))
-    return ft.Row(
+    tile = partial(stat_tile, compact=narrow)
+    return stat_row(
         [
-            stat_tile(ft.Icons.RECEIPT_LONG_OUTLINED, theme.ACCENT_TEXT, "Spent", theme.money(data.total),
+            tile(ft.Icons.RECEIPT_LONG_OUTLINED, theme.ACCENT_TEXT, "Spent", theme.money(data.total),
                       f"Over {count} month{'s' if count > 1 else ''}, card spending included"),
-            stat_tile(ft.Icons.SHOW_CHART, theme.SLATE, "Monthly average",
-                      theme.money(data.total / spending_months) if spending_months else "—",
-                      f"Across the {spending_months} month{'s' if spending_months != 1 else ''} with spending"),
-            stat_tile(
+            tile(ft.Icons.SHOW_CHART, theme.SLATE, "Monthly average",
+                 theme.money(data.total / spending_months) if spending_months else "—",
+                 f"Across the {spending_months} month{'s' if spending_months != 1 else ''} with spending"),
+            tile(
                 icon_for_type(top) if top else ft.Icons.CATEGORY,
                 category_color(top, data.categories) if top else theme.MUTED,
                 "Biggest category",
@@ -73,7 +76,7 @@ def _stats(data: CategorySpending) -> ft.Control:
                 if top and data.total
                 else None,
             ),
-            stat_tile(
+            tile(
                 ft.Icons.TRENDING_UP,
                 theme.RED if jump else theme.GREEN,
                 f"Up in {last:%B}",
@@ -81,11 +84,12 @@ def _stats(data: CategorySpending) -> ft.Control:
                 f"{theme.money(jump[1])} above its usual" if jump else "No category above its average",
             ),
         ],
-        spacing=14,
+        narrow,
     )
 
 
-def _bars(data: CategorySpending, groups: list[Group], names: list[str], focus: str | None) -> ft.Control:
+def _bars(data: CategorySpending, groups: list[Group], names: list[str], focus: str | None,
+          available: float | None) -> ft.Control:
     count = len(data.months)
     grouped = count <= 3  # side by side for a few months, stacked beyond that
 
@@ -102,11 +106,11 @@ def _bars(data: CategorySpending, groups: list[Group], names: list[str], focus: 
             bars = [Bar([Segment(data.amount(c, month), color(c), c) for c in data.categories])]
         with_bars.append(Group(group.label, bars, group.faded, group.highlighted, group.footer))
     bar_width = 22 if grouped else {6: 46, 12: 30}.get(count, 30)
-    return bar_chart(with_bars, height=300, bar_width=bar_width, bar_gap=4)
+    return bar_chart(with_bars, height=300, bar_width=bar_width, bar_gap=4, available=available)
 
 
 def _lines(data: CategorySpending, groups: list[Group], names: list[str], focus: str | None,
-           this_month: datetime.date) -> ft.Control:
+           this_month: datetime.date, available: float | None) -> ft.Control:
     lines = [
         Line(
             name=c,
@@ -116,7 +120,7 @@ def _lines(data: CategorySpending, groups: list[Group], names: list[str], focus:
         )
         for c in data.categories
     ]
-    return line_chart(groups, lines, height=300, focus=focus)
+    return line_chart(groups, lines, height=300, focus=focus, available=available)
 
 
 def _chart(
@@ -127,6 +131,7 @@ def _chart(
     focus: str | None,
     on_style: Callable[[str], None],
     on_focus: Callable[[str], None],
+    available: float | None,
 ) -> ft.Control:
     count = len(data.months)
     groups = [
@@ -139,16 +144,19 @@ def _chart(
         for month in data.months
     ]
     if style == "Lines":
-        chart = _lines(data, groups, names, focus, this_month)
+        chart = _lines(data, groups, names, focus, this_month, available)
         hint = "Hover a month for every category's amount. Click a category to focus on it."
     else:
-        chart = _bars(data, groups, names, focus)
+        chart = _bars(data, groups, names, focus, available)
         hint = ("Hover a bar for the amount." if count <= 3 else "Each bar is a month; hover it for the breakdown.") + \
             " Click a category to focus on it."
+    if available is not None:
+        hint = f"Press and hold a {'month' if style == 'Lines' else 'bar'} for the amounts. Tap a category to focus on it."
     return theme.card(
         ft.Column(
             [
-                theme.card_title("Spending by category", segmented(CHART_STYLES, style, on_style)),
+                theme.card_title("Spending by category", segmented(CHART_STYLES, style, on_style),
+                                 stacked=available is not None),
                 ft.Text(hint, size=12, color=theme.MUTED),
                 ft.Container(height=2),
                 legend([(category_color(c, names), c) for c in data.categories], on_click=on_focus, focus=focus),
@@ -161,11 +169,12 @@ def _chart(
     )
 
 
-def _heatmap(data: CategorySpending, names: list[str], this_month: datetime.date) -> ft.Control:
-    """A grid of categories × months, each cell tinted by how big it is."""
+def _heatmap(data: CategorySpending, names: list[str], this_month: datetime.date, narrow: bool) -> ft.Control:
+    """A grid of categories × months, each cell tinted by how big it is. On a narrow
+    screen the names stay put and the figures scroll sideways."""
     count = len(data.months)
     biggest = max((data.amount(c, m) for c in data.categories for m in data.months), default=ZERO)
-    name_width = 150
+    name_width = 104 if narrow else 150
     total_width = 104
 
     def header_cell(text: str, highlighted: bool = False, width: float | None = None) -> ft.Control:
@@ -198,35 +207,33 @@ def _heatmap(data: CategorySpending, names: list[str], this_month: datetime.date
             ),
         )
 
-    rows: list[ft.Control] = [
-        ft.Row(
+    # Each row is (the category's name, its figures, height on a narrow screen).
+    rows: list[tuple[ft.Control, list[ft.Control], int]] = [
+        (
+            theme.label("Category"),
             [
-                ft.Container(width=name_width, content=theme.label("Category")),
                 *[header_cell(_month_label(m, count), m == this_month) for m in data.months],
                 header_cell("Total", width=total_width),
                 header_cell("Share", width=64),
                 ft.Container(width=TREND_WIDTH, alignment=ft.Alignment.CENTER, content=theme.label("Trend")),
             ],
-            spacing=4,
+            20,
         )
     ]
     for name in data.categories:
         color = category_color(name, names)
         total = data.category_total(name)
         rows.append(
-            ft.Row(
+            (
+                ft.Row(
+                    [
+                        ft.Icon(icon_for_type(name), size=16, color=color),
+                        ft.Text(name, size=13, color=theme.TEXT, no_wrap=True,
+                                overflow=ft.TextOverflow.ELLIPSIS, expand=True),
+                    ],
+                    spacing=8,
+                ),
                 [
-                    ft.Container(
-                        width=name_width,
-                        content=ft.Row(
-                            [
-                                ft.Icon(icon_for_type(name), size=16, color=color),
-                                ft.Text(name, size=13, color=theme.TEXT, no_wrap=True,
-                                        overflow=ft.TextOverflow.ELLIPSIS, expand=True),
-                            ],
-                            spacing=8,
-                        ),
-                    ),
                     *[amount_cell(data.amount(name, m), color) for m in data.months],
                     ft.Container(
                         width=total_width,
@@ -244,17 +251,14 @@ def _heatmap(data: CategorySpending, names: list[str], this_month: datetime.date
                     sparkline([data.amount(name, m) for m in data.months if m <= this_month], color,
                               width=TREND_WIDTH),
                 ],
-                vertical_alignment=ft.CrossAxisAlignment.CENTER,
-                spacing=4,
+                34,
             )
         )
     # Totals along the bottom.
-    rows.append(ft.Divider(height=8, color=theme.BORDER))
     rows.append(
-        ft.Row(
+        (
+            ft.Text("Total", size=13, weight=ft.FontWeight.W_600, color=theme.TEXT),
             [
-                ft.Container(width=name_width, content=ft.Text("Total", size=13, weight=ft.FontWeight.W_600,
-                                                               color=theme.TEXT)),
                 *[
                     ft.Container(
                         expand=1,
@@ -275,25 +279,75 @@ def _heatmap(data: CategorySpending, names: list[str], this_month: datetime.date
                 ft.Container(width=64),
                 ft.Container(width=TREND_WIDTH),
             ],
-            spacing=4,
+            24,
         )
     )
+
+    def divided(lines: list[ft.Control]) -> list[ft.Control]:
+        """The lines, with a divider above the last one (the totals)."""
+        return [*lines[:-1], ft.Divider(height=8, color=theme.BORDER), lines[-1]]
+
+    if narrow:
+        figures_width = count * 78 + total_width + 64 + TREND_WIDTH + 4 * (count + 2)
+        grid: list[ft.Control] = [
+            ft.Row(
+                [
+                    ft.Column(
+                        divided([ft.Container(name, height=h, alignment=ft.Alignment.CENTER_LEFT) for name, _, h in rows]),
+                        spacing=6,
+                        width=name_width,
+                    ),
+                    ft.Row(
+                        [
+                            ft.Column(
+                                divided([ft.Row(cells, spacing=4, height=h) for _, cells, h in rows]),
+                                spacing=6,
+                                width=figures_width,
+                            )
+                        ],
+                        scroll=ft.ScrollMode.AUTO,
+                        expand=True,
+                    ),
+                ],
+                spacing=8,
+                vertical_alignment=ft.CrossAxisAlignment.START,
+            )
+        ]
+    else:
+        grid = divided([ft.Row([ft.Container(name, width=name_width), *cells], spacing=4) for name, cells, _ in rows])
     return theme.card(
         ft.Column(
             [
                 theme.card_title("Month by month"),
                 ft.Text("Darker cells are the bigger amounts.", size=12, color=theme.MUTED),
                 ft.Container(height=4),
-                *rows,
+                *grid,
             ],
             spacing=6,
         )
     )
 
 
+def _narrow_repeat(item: RepeatExpenseDto, biggest: decimal.Decimal) -> ft.Control:
+    """A repeat purchase on a phone: note and total, then how often, then the bar."""
+    return ft.Column(
+        [
+            ft.Row(
+                [
+                    ft.Text(item.note, size=13, color=theme.TEXT, expand=True, no_wrap=True,
+                            overflow=ft.TextOverflow.ELLIPSIS),
+                    ft.Text(theme.money(item.total), size=13, weight=ft.FontWeight.W_600, color=theme.TEXT),
+                ],
+                spacing=12,
+            ),
+            ft.Text(f"{item.count}× · {theme.money(item.total / item.count)} each", size=12, color=theme.MUTED),
+            theme.bar([(float(item.total / biggest), theme.ACCENT)], height=4),
+        ],
+        spacing=4,
+    )
 
 
-def _repeats_card(repeats: list[RepeatExpenseDto], period: str) -> ft.Control:
+def _repeats_card(repeats: list[RepeatExpenseDto], period: str, narrow: bool) -> ft.Control:
     """The notes bought three or more times, biggest total first."""
     count_width, average_width, total_width, bar_width = 56, 96, 104, 120
 
@@ -311,6 +365,8 @@ def _repeats_card(repeats: list[RepeatExpenseDto], period: str) -> ft.Control:
 
     if not repeats:
         body: list[ft.Control] = [empty_state(ft.Icons.REPLAY, "Nothing bought three or more times with the same note")]
+    elif narrow:
+        body = [_narrow_repeat(item, repeats[0].total) for item in repeats]
     else:
         biggest = repeats[0].total
         body = [
@@ -370,15 +426,18 @@ def categories_view(page: ft.Page) -> ft.Control:
         "data": None,  # the CategorySpending on screen, kept so the chart can redraw without a reload
     }
 
+    narrow = is_narrow(page)
     title = theme.heading("", size=30)
     range_box = ft.Container()
     chart_box = ft.Container()
-    body = ft.Column(spacing=20, expand=True, scroll=ft.ScrollMode.AUTO)
+    # The sections, filled in by load().
+    body = ft.Column(spacing=16 if narrow else 20)
 
     def draw_chart():
         data: CategorySpending = state["data"]
         chart_box.content = _chart(
-            data, data.all_names, this_month, state["style"], state["focus"], pick_style, toggle_focus
+            data, data.all_names, this_month, state["style"], state["focus"], pick_style, toggle_focus,
+            chart_width(page),
         )
 
     def load():
@@ -399,8 +458,8 @@ def categories_view(page: ft.Page) -> ft.Control:
         draw_chart()
         repeats = list(repeat_purchases(first, month_end(last)))
         period = f"in the last {count} months" if first <= this_month <= last else "in these months"
-        body.controls = [_stats(data), chart_box, _heatmap(data, data.all_names, this_month),
-                         _repeats_card(repeats, period), ft.Container(height=8)]
+        body.controls = [_stats(data, narrow), chart_box, _heatmap(data, data.all_names, this_month, narrow),
+                         _repeats_card(repeats, period, narrow), ft.Container(height=8)]
 
     def refresh():
         load()
@@ -437,5 +496,6 @@ def categories_view(page: ft.Page) -> ft.Control:
         "Category spending",
         title,
         [range_box, ft.Container(width=4), period_switcher(lambda: shift(-1), go_to_today, lambda: shift(1))],
+        narrow,
     )
-    return ft.Column([header, body], spacing=24, expand=True)
+    return page_frame(header, [body], narrow)

@@ -23,6 +23,7 @@ from expynses.services.debits import (
 from expynses.ui import theme
 from expynses.ui.dialogs import confirm_delete, open_add_dialog
 from expynses.ui.forms import debit_template_form, show_toast
+from expynses.ui.layout import headline_stats, is_narrow, page_frame
 
 ZERO = decimal.Decimal(0)
 
@@ -55,10 +56,6 @@ def _stat(caption: str, value: str, detail: str | None = None) -> ft.Control:
     return ft.Column(lines, spacing=3, expand=True)
 
 
-def _divider() -> ft.Control:
-    return ft.Container(width=1, height=56, bgcolor=theme.BORDER)
-
-
 def _next_yearly(yearly: Sequence[DebitTemplateDto], today: datetime.date) -> DebitTemplateDto | None:
     """The yearly debit whose month comes round soonest, counting this month."""
     return min(yearly, key=lambda t: (t.date.month - today.month) % 12, default=None)
@@ -73,7 +70,7 @@ def _total(templates: Sequence[DebitTemplateDto]) -> decimal.Decimal:
     return sum((t.amount for t in templates), ZERO)
 
 
-def _summary(templates: Sequence[DebitTemplateDto], today: datetime.date) -> ft.Control:
+def _summary(templates: Sequence[DebitTemplateDto], today: datetime.date, narrow: bool) -> ft.Control:
     active = [t for t in templates if t.is_active]
     monthly = [t for t in active if t.frequency is Frequency.MONTHLY]
     yearly = [t for t in active if t.frequency is Frequency.YEARLY]
@@ -105,7 +102,7 @@ def _summary(templates: Sequence[DebitTemplateDto], today: datetime.date) -> ft.
         next_stat = _stat("Next yearly", "—", "No yearly debits")
 
     return ft.Container(
-        padding=ft.Padding.symmetric(horizontal=28, vertical=22),
+        padding=ft.Padding.symmetric(horizontal=20 if narrow else 28, vertical=22),
         border_radius=theme.RADIUS,
         border=ft.Border.all(1, theme.BORDER),
         gradient=ft.LinearGradient(
@@ -114,20 +111,15 @@ def _summary(templates: Sequence[DebitTemplateDto], today: datetime.date) -> ft.
             colors=[theme.tinted(theme.MAUVE, 0.10), theme.SURFACE, theme.SURFACE],
             stops=[0.0, 0.45, 1.0],
         ),
-        content=ft.Row(
+        content=headline_stats(
+            headline,
             [
-                headline,
-                _divider(),
                 _stat("Debits", theme.money(monthly_debits), f"{theme.money(monthly_debits * 12)} a year"),
-                _divider(),
                 _stat("Savings", theme.money(monthly_savings), f"{theme.money(monthly_savings * 12)} a year"),
-                _divider(),
                 _stat("Whole year", theme.money(whole_year), f"incl. {theme.money(_total(yearly))} yearly"),
-                _divider(),
                 next_stat,
             ],
-            spacing=28,
-            vertical_alignment=ft.CrossAxisAlignment.CENTER,
+            narrow,
         ),
     )
 
@@ -213,6 +205,60 @@ def _row(
     )
 
 
+def _narrow_row(
+    template: DebitTemplateDto,
+    on_edit: Callable[[DebitTemplateDto], None],
+    on_delete: Callable[[DebitTemplateDto], None],
+    on_set_active: Callable[[DebitTemplateDto, bool], None],
+) -> ft.Control:
+    """The phone version: tap the row to edit, with the amount under the name."""
+    muted = not template.is_active
+    details: list[ft.Control] = [
+        ft.Text(
+            theme.money(template.amount),
+            size=13,
+            weight=ft.FontWeight.W_600,
+            color=theme.MUTED if muted else theme.TEXT_SOFT,
+        ),
+        ft.Text(schedule_text(template), size=12, color=theme.MUTED),
+    ]
+    if template.is_savings:
+        details.append(theme.badge("Savings", theme.GREEN))
+    return ft.Container(
+        padding=ft.Padding.only(left=8, top=9, bottom=9),
+        border_radius=theme.RADIUS_SM,
+        opacity=0.6 if muted else 1.0,
+        on_click=lambda _: on_edit(template),
+        content=ft.Row(
+            [
+                debit_icon(template),
+                ft.Column(
+                    [
+                        ft.Text(
+                            template.name,
+                            size=14,
+                            weight=ft.FontWeight.W_500,
+                            color=theme.TEXT_SOFT if muted else theme.TEXT,
+                            max_lines=1,
+                            overflow=ft.TextOverflow.ELLIPSIS,
+                        ),
+                        ft.Row(details, spacing=8, run_spacing=2, wrap=True),
+                    ],
+                    spacing=1,
+                    expand=True,
+                ),
+                theme.toggle(
+                    value=template.is_active,
+                    on_change=lambda e: on_set_active(template, bool(e.control.value)),
+                ),
+                theme.icon_button(ft.Icons.DELETE_OUTLINE, "Delete", lambda: on_delete(template), size=36),
+            ],
+            spacing=8,
+            vertical_alignment=ft.CrossAxisAlignment.CENTER,
+        ),
+    )
+
+
 def _section(title: str, templates: list[DebitTemplateDto], row: Callable[[DebitTemplateDto], ft.Control]) -> list[ft.Control]:
     if not templates:
         return []
@@ -282,6 +328,7 @@ def _empty_state(on_add: Callable[[], None]) -> ft.Control:
 
 def debits_view(page: ft.Page) -> ft.Control:
     """The 'Debits' page: totals up top and every debit template below."""
+    narrow = is_narrow(page)
     summary_box = ft.Container()
     list_box = ft.Container()
 
@@ -325,12 +372,12 @@ def debits_view(page: ft.Page) -> ft.Control:
         )
 
     def row(template: DebitTemplateDto) -> ft.Control:
-        return _row(template, open_edit, ask_delete, set_active)
+        return (_narrow_row if narrow else _row)(template, open_edit, ask_delete, set_active)
 
     def load():
         templates = list(search_debit_templates(DebitTemplateFilterDto()))
         if templates:
-            summary_box.content = _summary(templates, datetime.date.today())
+            summary_box.content = _summary(templates, datetime.date.today(), narrow)
             summary_box.visible = True
             list_box.content = _templates_card(templates, row)
         else:
@@ -351,11 +398,4 @@ def debits_view(page: ft.Page) -> ft.Control:
         ],
         vertical_alignment=ft.CrossAxisAlignment.END,
     )
-    return ft.Column(
-        [
-            header,
-            ft.Column([summary_box, list_box], spacing=20, scroll=ft.ScrollMode.AUTO, expand=True),
-        ],
-        spacing=24,
-        expand=True,
-    )
+    return page_frame(header, [summary_box, list_box], narrow)

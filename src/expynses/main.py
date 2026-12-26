@@ -3,6 +3,7 @@ from pathlib import Path
 import flet as ft
 
 from expynses.db import init_db
+from expynses.ui.login_page import login_view
 from expynses.ui.shell import app_shell
 from expynses.ui.theme import apply_theme
 
@@ -19,7 +20,12 @@ def main(page: ft.Page):
     page.window.min_height = 640
     apply_theme(page)
     page.padding = 0
-    page.add(app_shell(page))
+
+    def open_app():
+        page.controls.clear()
+        page.add(app_shell(page))
+
+    page.add(login_view(page, on_success=open_app))
 
 
 if __name__ == "__main__":

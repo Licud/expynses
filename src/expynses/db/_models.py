@@ -73,3 +73,11 @@ class DebitPayment(Base):
     date: Mapped[datetime.date] = mapped_column(index=True)
     amount_pence: Mapped[int]
     template_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("debit_templates.id"))
+
+
+class User(Base):
+    __tablename__ = "users"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    name: Mapped[str]
+    password_hash: Mapped[str]
